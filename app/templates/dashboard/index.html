@@ -1,0 +1,513 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard — {{ app_name }}{% endblock %}
+
+{% block page_title %}Dashboard{% endblock %}
+
+{% block content %}
+<section class="dashboard-welcome" aria-labelledby="welcomeTitle">
+  <div class="welcome-copy">
+    <span class="eyebrow">YOUR BUSINESS, MADE CLEARER</span>
+    <h2 id="welcomeTitle">A better view of {{ business_name }}</h2>
+    <p>See what needs attention today, then test a change before you make it in real life.</p>
+    <div class="welcome-actions">
+      <a href="{{ url_for('simulation.index') }}" class="btn btn-primary btn-lg">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <polygon points="5 3 19 12 5 21 5 3"/>
+        </svg>
+        Try a business decision
+      </a>
+      <a href="{{ url_for('inventory.index') }}" class="btn btn-secondary btn-lg">View my inventory</a>
+      <a href="{{ url_for('import_data.import_index') }}" class="btn btn-ghost btn-lg">Check a data file</a>
+    </div>
+    <p class="welcome-note">Simulations are safe to explore — they won't change your real stock or orders.</p>
+  </div>
+  <aside class="decision-card" aria-label="What you can test">
+    <div class="decision-card-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+        <path d="M12 3v18M3 12h18"/>
+        <circle cx="12" cy="12" r="9"/>
+      </svg>
+    </div>
+    <span class="decision-card-label">PLAN FOR WHAT-IFS</span>
+    <h3>What if demand rises and a delivery is late?</h3>
+    <p>Explore demand, supplier timing, costs and stock buffers together. Compare the impact on profit, stockouts and cash needs.</p>
+    <a href="{{ url_for('simulation.index') }}" class="text-link">Explore a scenario <span aria-hidden="true">→</span></a>
+  </aside>
+</section>
+
+{% if below_reorder_count > 0 or out_of_stock_count > 0 %}
+<section class="attention-banner" aria-label="Inventory needing attention">
+  <div class="attention-copy">
+    <span class="attention-indicator" aria-hidden="true"></span>
+    <div>
+      <strong>Inventory needs a look</strong>
+      <p>
+        {% if out_of_stock_count > 0 %}{{ out_of_stock_count }} product{% if out_of_stock_count != 1 %}s are{% else %} is{% endif %} out of stock{% endif %}
+        {% if out_of_stock_count > 0 and below_reorder_count > 0 %} · {% endif %}
+        {% if below_reorder_count > 0 %}{{ below_reorder_count }} below the reorder point{% endif %}
+      </p>
+    </div>
+  </div>
+  <a href="{{ url_for('inventory.index') }}" class="btn btn-secondary btn-sm">Review products <span aria-hidden="true">→</span></a>
+</section>
+{% endif %}
+
+<!-- KPI Grid -->
+<div class="kpi-grid dashboard-kpis" role="region" aria-label="Key Performance Indicators">
+  <article class="kpi-card">
+    <div class="kpi-icon units">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
+        <polyline points="3.27 6.96 12 12.01 20.73 6.96"/>
+        <line x1="12" y1="22.08" x2="12" y2="12"/>
+      </svg>
+    </div>
+    <div class="kpi-content">
+      <div class="kpi-label">Units in stock</div>
+      <div class="kpi-value">{{ total_units|number }}</div>
+      <div class="kpi-change neutral">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polyline points="23 4 23 10 17 10"/>
+          <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
+        </svg>
+        <span>Updated {{ last_updated.strftime('%H:%M') }}</span>
+      </div>
+    </div>
+  </article>
+
+  <article class="kpi-card">
+    <div class="kpi-icon value">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <line x1="12" y1="1" x2="12" y2="23"/>
+        <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>
+      </svg>
+    </div>
+    <div class="kpi-content">
+      <div class="kpi-label">Stock value (at cost)</div>
+      <div class="kpi-value">{{ inventory_value|currency }}</div>
+      <div class="kpi-change neutral">
+        <span>Purchase cost basis</span>
+      </div>
+    </div>
+  </article>
+
+  <article class="kpi-card">
+    <div class="kpi-icon revenue">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <line x1="18" y1="20" x2="18" y2="10"/>
+        <line x1="12" y1="20" x2="12" y2="4"/>
+        <line x1="6" y1="20" x2="6" y2="14"/>
+      </svg>
+    </div>
+    <div class="kpi-content">
+      <div class="kpi-label">Sales (last {{ period_days }} days)</div>
+      <div class="kpi-value">{{ revenue|currency }}</div>
+      <div class="kpi-change neutral">
+        <span>Stock cost: {{ cogs|currency }}</span>
+      </div>
+    </div>
+  </article>
+
+  <article class="kpi-card">
+    <div class="kpi-icon profit">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <polyline points="23 4 23 10 17 10"/>
+        <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
+      </svg>
+    </div>
+    <div class="kpi-content">
+      <div class="kpi-label">Gross Profit ({{ period_days }} days)</div>
+      <div class="kpi-value">{{ gross_profit|currency }}</div>
+      <div class="kpi-change {% if gross_profit >= 0 %}positive{% else %}negative{% endif %}">
+        <span>Margin: {% if revenue > 0 %}{{ (gross_profit/revenue*100)|round(1) }}%{% else %}N/A{% endif %}</span>
+      </div>
+    </div>
+  </article>
+
+  <article class="kpi-card">
+    <div class="kpi-icon warning">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+        <line x1="12" y1="9" x2="12" y2="13"/>
+        <line x1="12" y1="17" x2="12.01" y2="17"/>
+      </svg>
+    </div>
+    <div class="kpi-content">
+      <div class="kpi-label">Products to reorder</div>
+      <div class="kpi-value">{{ below_reorder_count }}</div>
+      <div class="kpi-change {% if below_reorder_count > 0 %}negative{% else %}positive{% endif %}">
+        <a href="{{ url_for('inventory.index', risk='critical') }}" style="color: inherit; text-decoration: underline;">View products</a>
+      </div>
+    </div>
+  </article>
+
+  <article class="kpi-card">
+    <div class="kpi-icon error">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <circle cx="12" cy="12" r="10"/>
+        <line x1="15" y1="9" x2="9" y2="15"/>
+        <line x1="9" y1="9" x2="15" y2="15"/>
+      </svg>
+    </div>
+    <div class="kpi-content">
+      <div class="kpi-label">Out of Stock</div>
+      <div class="kpi-value">{{ out_of_stock_count }}</div>
+      <div class="kpi-change {% if out_of_stock_count > 0 %}negative{% else %}positive{% endif %}">
+        <span>Immediate action needed</span>
+      </div>
+    </div>
+  </article>
+</div>
+
+<!-- Charts Row -->
+<div class="dashboard-charts">
+  <!-- Daily Sales Chart -->
+  <section class="card" aria-labelledby="salesChartTitle">
+    <header class="card-header">
+      <h2 class="card-title" id="salesChartTitle">Sales over the last 30 days</h2>
+      <div class="card-subtitle">Sales, stock cost and profit</div>
+    </header>
+    <div class="card-body">
+      <div class="chart-container" style="height: 320px;">
+        <canvas id="dailySalesChart"></canvas>
+      </div>
+    </div>
+  </section>
+
+  <!-- Inventory Value by Product -->
+  <section class="card" aria-labelledby="inventoryChartTitle">
+    <header class="card-header">
+      <h2 class="card-title" id="inventoryChartTitle">Top Products by Inventory Value</h2>
+      <div class="card-subtitle">At purchase cost</div>
+    </header>
+    <div class="card-body">
+      <div class="chart-container" style="height: 320px;">
+        <canvas id="inventoryChart"></canvas>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- Breakdown Charts Row -->
+<div class="dashboard-breakdowns">
+  <!-- Category Breakdown -->
+  <section class="card" aria-labelledby="categoryChartTitle">
+    <header class="card-header">
+      <h2 class="card-title" id="categoryChartTitle">Inventory by Category</h2>
+      <div class="card-subtitle">Units and Value</div>
+    </header>
+    <div class="card-body">
+      <div class="chart-container" style="height: 280px;">
+        <canvas id="categoryChart"></canvas>
+      </div>
+    </div>
+  </section>
+
+  <!-- Risk Distribution -->
+  <section class="card" aria-labelledby="riskChartTitle">
+    <header class="card-header">
+      <h2 class="card-title" id="riskChartTitle">Stock that needs attention</h2>
+      <div class="card-subtitle">{{ risk_distribution.healthy or 0 }} healthy • {{ risk_distribution.medium or 0 }} medium • {{ risk_distribution.low or 0 }} low • {{ risk_distribution.critical or 0 }} critical • {{ risk_distribution.out_of_stock or 0 }} out</div>
+    </header>
+    <div class="card-body">
+      <div class="chart-container" style="height: 280px;">
+        <canvas id="riskChart"></canvas>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- Pending POs & Recent Scenarios -->
+<div class="dashboard-lists">
+  <!-- Pending Purchase Orders -->
+  <section class="card" aria-labelledby="poTitle">
+    <header class="card-header">
+      <h2 class="card-title" id="poTitle">Incoming Purchase Orders</h2>
+      <div class="card-subtitle">{{ pending_po_count }} pending</div>
+    </header>
+    <div class="card-body" style="padding: 0;">
+      {% if pending_pos %}
+      <div class="table-container">
+        <table class="table" data-sortable>
+          <thead>
+            <tr>
+              <th>Order ID</th>
+              <th>Supplier</th>
+              <th>Expected</th>
+              <th>Items</th>
+              <th class="numeric">Value</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for po in pending_pos %}
+            <tr>
+              <td><code>{{ po.order_id }}</code></td>
+              <td>{{ po.supplier_id }}</td>
+              <td>{{ po.expected_date.strftime('%b %d') if po.expected_date else 'TBD' }}</td>
+              <td>{{ po['items']|length }} product{% if po['items']|length != 1 %}s{% endif %}</td>
+              <td class="numeric">{{ po['total_cost']|currency }}</td>
+              <td><span class="badge badge-{{ po.status }}">{{ po.status.replace('_', ' ').title() }}</span></td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="empty-state">
+        <svg class="empty-state-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+          <polyline points="17 8 12 3 7 8"/>
+          <line x1="12" y1="3" x2="12" y2="15"/>
+        </svg>
+        <p class="empty-state-text">No pending purchase orders</p>
+      </div>
+      {% endif %}
+    </div>
+  </section>
+
+  <!-- Recent Scenarios -->
+  <section class="card" aria-labelledby="scenariosTitle">
+    <header class="card-header">
+      <h2 class="card-title" id="scenariosTitle">Recent Scenarios</h2>
+      <div class="card-subtitle">Last simulation runs</div>
+    </header>
+    <div class="card-body" style="padding: 0;">
+      {% if recent_scenarios %}
+      <div class="table-container">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>Scenario</th>
+              <th>Horizon</th>
+              <th>Gross Profit</th>
+              <th>Fulfillment</th>
+              <th>Status</th>
+              <th>Run At</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for sc in recent_scenarios %}
+            <tr>
+              <td>
+                <strong>{{ sc.name }}</strong>
+                {% if sc.is_baseline %}<span class="badge badge-success" style="margin-left: var(--space-2); font-size: var(--font-size-xs);">Baseline</span>{% endif %}
+              </td>
+              <td>{{ sc.horizon_days }} days</td>
+              <td>{{ sc.gross_profit|currency }}</td>
+              <td>{{ (sc.demand_fulfillment_rate * 100)|round(1) }}%</td>
+              <td><span class="badge badge-{{ sc.status }}">{{ sc.status.title() }}</span></td>
+              <td>{{ sc.run_at.strftime('%b %d %H:%M') }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="empty-state">
+        <svg class="empty-state-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+          <rect x="3" y="3" width="18" height="18" rx="2"/>
+          <path d="M9 9h6v6H9z"/>
+        </svg>
+        <p class="empty-state-text">No scenarios run yet</p>
+        <a href="{{ url_for('simulation.index') }}" class="btn btn-primary btn-sm">Run First Simulation</a>
+      </div>
+      {% endif %}
+    </div>
+  </section>
+</div>
+
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+// Dashboard Charts Initialization
+document.addEventListener('DOMContentLoaded', function() {
+  // Daily Sales Chart
+  const dailySalesData = {{ daily_sales|tojson }};
+  if (dailySalesData.labels && dailySalesData.labels.length > 0) {
+    FlowTwin.createChart('dailySalesChart', {
+      type: 'line',
+      data: {
+        labels: dailySalesData.labels,
+        datasets: [
+          {
+            label: 'Revenue (₹)',
+            data: dailySalesData.revenue,
+            borderColor: '#10b981',
+            backgroundColor: 'rgba(16, 185, 129, 0.1)',
+            fill: true,
+            tension: 0.3,
+            pointRadius: 0,
+            pointHoverRadius: 4,
+          },
+          {
+            label: 'Stock cost (₹)',
+            data: dailySalesData.cogs,
+            borderColor: '#ef4444',
+            backgroundColor: 'rgba(239, 68, 68, 0.1)',
+            fill: true,
+            tension: 0.3,
+            pointRadius: 0,
+            pointHoverRadius: 4,
+          },
+          {
+            label: 'Gross Profit (₹)',
+            data: dailySalesData.profit,
+            borderColor: '#06d6a0',
+            backgroundColor: 'rgba(6, 214, 160, 0.1)',
+            fill: true,
+            tension: 0.3,
+            pointRadius: 0,
+            pointHoverRadius: 4,
+          }
+        ]
+      },
+      options: {
+        plugins: {
+          tooltip: {
+            callbacks: {
+              label: function(context) {
+                return context.dataset.label + ': ₹' + context.raw.toLocaleString();
+              }
+            }
+          }
+        },
+        scales: {
+          y: {
+            beginAtZero: true,
+            ticks: {
+              callback: function(value) {
+                return '₹' + value.toLocaleString();
+              }
+            }
+          }
+        }
+      }
+    });
+  }
+
+  // Inventory Chart
+  const inventoryData = {{ inventory_chart|tojson }};
+  if (inventoryData.labels && inventoryData.labels.length > 0) {
+    FlowTwin.createChart('inventoryChart', {
+      type: 'bar',
+      data: {
+        labels: inventoryData.labels.map(l => l.length > 18 ? l.substring(0, 18) + '…' : l),
+        datasets: [{
+          label: 'Inventory Value (₹)',
+          data: inventoryData.stock_values,
+          backgroundColor: 'rgba(6, 214, 160, 0.7)',
+          borderColor: '#06d6a0',
+          borderWidth: 1,
+          borderRadius: 4,
+        }]
+      },
+      options: {
+        indexAxis: 'y',
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            callbacks: {
+              label: function(context) {
+                return 'Value: ₹' + context.raw.toLocaleString();
+              }
+            }
+          }
+        },
+        scales: {
+          x: {
+            beginAtZero: true,
+            ticks: {
+              callback: function(value) {
+                return '₹' + value.toLocaleString();
+              }
+            }
+          }
+        }
+      }
+    });
+  }
+
+  // Category Breakdown
+  const categoryData = {{ category_breakdown|tojson }};
+  if (categoryData.categories && categoryData.categories.length > 0) {
+    FlowTwin.createChart('categoryChart', {
+      type: 'doughnut',
+      data: {
+        labels: categoryData.categories,
+        datasets: [{
+          data: categoryData.values,
+          backgroundColor: [
+            'rgba(6, 214, 160, 0.8)',
+            'rgba(34, 211, 238, 0.8)',
+            'rgba(59, 130, 246, 0.8)',
+            'rgba(139, 92, 246, 0.8)',
+            'rgba(245, 158, 11, 0.8)',
+            'rgba(236, 72, 153, 0.8)',
+          ],
+          borderWidth: 0,
+        }]
+      },
+      options: {
+        cutout: '65%',
+        plugins: {
+          legend: {
+            position: 'right',
+            labels: { boxWidth: 12, padding: 16 }
+          },
+          tooltip: {
+            callbacks: {
+              label: function(context) {
+                const total = context.dataset.data.reduce((a, b) => a + b, 0);
+                const pct = ((context.raw / total) * 100).toFixed(1);
+                return context.label + ': ₹' + context.raw.toLocaleString() + ' (' + pct + '%)';
+              }
+            }
+          }
+        }
+      }
+    });
+  }
+
+  // Risk Distribution
+  const riskData = {{ risk_distribution|tojson }};
+  const riskLabels = ['Healthy', 'Medium', 'Low', 'Critical', 'Out of Stock'];
+  const riskValues = [
+    riskData.healthy || 0,
+    riskData.medium || 0,
+    riskData.low || 0,
+    riskData.critical || 0,
+    riskData.out_of_stock || 0,
+  ];
+  const riskColors = [
+    '#10b981', '#3b82f6', '#f59e0b', '#f97316', '#ef4444'
+  ];
+
+  if (riskValues.some(v => v > 0)) {
+    FlowTwin.createChart('riskChart', {
+      type: 'doughnut',
+      data: {
+        labels: riskLabels,
+        datasets: [{
+          data: riskValues,
+          backgroundColor: riskColors.map(c => c + 'CC'),
+          borderColor: riskColors,
+          borderWidth: 2,
+        }]
+      },
+      options: {
+        cutout: '65%',
+        plugins: {
+          legend: {
+            position: 'right',
+            labels: { boxWidth: 12, padding: 12 }
+          }
+        }
+      }
+    });
+  }
+});
+</script>
+{% endblock %}

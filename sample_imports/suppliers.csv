@@ -1,0 +1,3 @@
+supplier_id,name,contact_person,email,phone,address,lead_time_days,payment_terms
+TRY-SUP-101,Sample Fresh Foods,Asha Patel,asha@freshfoods.example,+91-9000000001,Mumbai,3,Net 15
+TRY-SUP-102,Sample City Traders,Ravi Mehta,ravi@citytraders.example,+91-9000000002,Pune,5,Net 30

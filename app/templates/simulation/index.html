@@ -1,0 +1,666 @@
+{% extends "base.html" %}
+
+{% block title %}Simulation Lab — {{ app_name }}{% endblock %}
+
+{% block page_title %}Simulation Lab{% endblock %}
+
+{% block content %}
+<section class="page-intro simulation-intro" aria-labelledby="simulationIntroTitle">
+  <span class="eyebrow">TEST THE CHANGE BEFORE YOU MAKE IT</span>
+  <h2 id="simulationIntroTitle">What could happen to your business?</h2>
+  <p>Choose a situation to explore, adjust the assumptions if you like, and see the possible impact on profit, stock and cash.</p>
+</section>
+
+<div class="simulation-layout">
+  <!-- Control Panel -->
+  <section class="card simulation-controls" aria-labelledby="controlTitle">
+    <header class="card-header">
+      <div>
+        <h2 class="card-title" id="controlTitle">Set up your scenario</h2>
+        <div class="card-subtitle">Start with a common situation, then run it.</div>
+      </div>
+    </header>
+    <div class="card-body">
+      <form id="simulationForm">
+        <fieldset class="scenario-presets">
+          <legend class="form-label">What would you like to test?</legend>
+          <p class="form-help">Pick a starting point. You can change the details before running it.</p>
+          <div class="preset-grid">
+            <button type="button" class="preset-card quick-scenario" data-scenario="baseline" aria-pressed="false">
+              <span class="preset-icon" aria-hidden="true">↔</span>
+              <span class="preset-title">Current plan</span>
+              <span class="preset-description">See where today's approach leads</span>
+            </button>
+            <button type="button" class="preset-card quick-scenario" data-scenario="demand_increase" aria-pressed="false">
+              <span class="preset-icon" aria-hidden="true">↗</span>
+              <span class="preset-title">Busier than usual</span>
+              <span class="preset-description">Demand rises by 20%</span>
+            </button>
+            <button type="button" class="preset-card quick-scenario" data-scenario="lead_time_delay" aria-pressed="false">
+              <span class="preset-icon" aria-hidden="true">◷</span>
+              <span class="preset-title">Supplier is late</span>
+              <span class="preset-description">Delivery takes twice as long</span>
+            </button>
+            <button type="button" class="preset-card quick-scenario" data-scenario="safety_stock_increase" aria-pressed="false">
+              <span class="preset-icon" aria-hidden="true">▤</span>
+              <span class="preset-title">Keep more in reserve</span>
+              <span class="preset-description">Increase your stock buffer by 50%</span>
+            </button>
+            <button type="button" class="preset-card quick-scenario" data-scenario="demand_decrease" aria-pressed="false">
+              <span class="preset-icon" aria-hidden="true">↘</span>
+              <span class="preset-title">A quieter month</span>
+              <span class="preset-description">Demand falls by 20%</span>
+            </button>
+            <button type="button" class="preset-card preset-card-featured quick-scenario" data-scenario="festival_stress" aria-pressed="false">
+              <span class="preset-icon" aria-hidden="true">✦</span>
+              <span class="preset-title">Festival rush + late delivery</span>
+              <span class="preset-description">Demand +35%, delivery time +50%, supplier costs +10%</span>
+            </button>
+          </div>
+          <p class="preset-feedback" id="presetFeedback" aria-live="polite">A preset fills in the assumptions; nothing runs until you choose “Run this scenario”.</p>
+        </fieldset>
+
+        <!-- Horizon -->
+        <div class="form-group">
+          <label class="form-label" for="horizon">How far ahead?</label>
+          <select id="horizon" name="horizon" class="form-select">
+            {% for h in horizons %}
+            <option value="{{ h }}" {% if h == default_horizon %}selected{% endif %}>{{ h }} days</option>
+            {% endfor %}
+          </select>
+          <div class="form-help">Choose how many days to include in this what-if.</div>
+        </div>
+
+        <details class="advanced-settings">
+          <summary>
+            <span>Fine-tune the assumptions</span>
+            <small>Demand, prices, delivery times and stock levels</small>
+          </summary>
+          <div class="advanced-settings-body">
+
+        <!-- Demand -->
+        <h4 class="settings-section-title">Demand</h4>
+
+        <div class="form-group">
+          <label class="form-label" for="demand_multiplier">Customer demand</label>
+          <div style="display: flex; align-items: center; gap: var(--space-3);">
+            <input type="range" id="demand_multiplier" name="demand_multiplier" min="0.1" max="3.0" step="0.05" value="1.0" style="flex: 1;">
+            <span id="demandMultiplierValue" style="width: 50px; text-align: right; font-family: var(--font-mono); font-weight: var(--font-weight-semibold);">1.00x</span>
+          </div>
+          <div class="form-help">1.0 = baseline demand. 1.2 = 20% increase.</div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="demand_mode">Demand Response Mode</label>
+          <select id="demand_mode" name="demand_mode" class="form-select">
+            <option value="fixed">Fixed Demand (price changes don't affect volume)</option>
+            <option value="elastic">Elastic Demand (price affects volume via elasticity)</option>
+          </select>
+        </div>
+
+        <div class="form-group" id="elasticityGroup" style="display: none;">
+          <label class="form-label" for="price_elasticity">Price Elasticity</label>
+          <input type="number" id="price_elasticity" name="price_elasticity" class="form-input" value="-0.5" step="0.1" min="-2" max="0">
+          <div class="form-help">Negative value: price ↑ → demand ↓. Default -0.5 means 10% price increase → 5% demand decrease.</div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Demand Spike (One-time)</label>
+          <div class="form-row">
+            <div class="form-group" style="margin-bottom: 0;">
+              <label class="form-label" for="spike_day">Day</label>
+              <input type="number" id="spike_day" name="spike_day" class="form-input" placeholder="e.g., 15" min="1" max="60">
+            </div>
+            <div class="form-group" style="margin-bottom: 0;">
+              <label class="form-label" for="spike_multiplier">Multiplier</label>
+              <input type="number" id="spike_multiplier" name="spike_multiplier" class="form-input" placeholder="e.g., 2.0" step="0.1" min="1">
+            </div>
+          </div>
+          <div class="form-help">Single-day demand surge (e.g., festival day). Day 1 = first simulation day.</div>
+        </div>
+
+        <hr style="border-color: var(--color-border-subtle); margin: var(--space-4) 0;">
+
+        <!-- Supply -->
+        <h4 class="settings-section-title">Supplier delivery</h4>
+
+        <div class="form-group">
+          <label class="form-label" for="lead_time_multiplier">Delivery time</label>
+          <div style="display: flex; align-items: center; gap: var(--space-3);">
+            <input type="range" id="lead_time_multiplier" name="lead_time_multiplier" min="0.5" max="5.0" step="0.1" value="1.0" style="flex: 1;">
+            <span id="leadTimeMultiplierValue" style="width: 50px; text-align: right; font-family: var(--font-mono); font-weight: var(--font-weight-semibold);">1.0x</span>
+          </div>
+          <div class="form-help">Applies to all suppliers. 2.0 = double lead times.</div>
+        </div>
+
+        <hr style="border-color: var(--color-border-subtle); margin: var(--space-4) 0;">
+
+        <!-- Pricing -->
+        <h4 class="settings-section-title">Prices and costs</h4>
+
+        <div class="form-group">
+          <label class="form-label" for="selling_price_multiplier">Your selling price</label>
+          <div style="display: flex; align-items: center; gap: var(--space-3);">
+            <input type="range" id="selling_price_multiplier" name="selling_price_multiplier" min="0.5" max="2.0" step="0.05" value="1.0" style="flex: 1;">
+            <span id="sellingPriceMultiplierValue" style="width: 50px; text-align: right; font-family: var(--font-mono); font-weight: var(--font-weight-semibold);">1.00x</span>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="purchase_cost_multiplier">What you pay suppliers</label>
+          <div style="display: flex; align-items: center; gap: var(--space-3);">
+            <input type="range" id="purchase_cost_multiplier" name="purchase_cost_multiplier" min="0.5" max="2.0" step="0.05" value="1.0" style="flex: 1;">
+            <span id="purchaseCostMultiplierValue" style="width: 50px; text-align: right; font-family: var(--font-mono); font-weight: var(--font-weight-semibold);">1.00x</span>
+          </div>
+        </div>
+
+        <hr style="border-color: var(--color-border-subtle); margin: var(--space-4) 0;">
+
+        <!-- Inventory Policy -->
+        <h4 class="settings-section-title">Stock policy</h4>
+
+        <div class="form-group">
+          <label class="form-label" for="safety_stock_multiplier">Extra stock kept as a buffer</label>
+          <div style="display: flex; align-items: center; gap: var(--space-3);">
+            <input type="range" id="safety_stock_multiplier" name="safety_stock_multiplier" min="0" max="3.0" step="0.1" value="1.0" style="flex: 1;">
+            <span id="safetyStockMultiplierValue" style="width: 50px; text-align: right; font-family: var(--font-mono); font-weight: var(--font-weight-semibold);">1.0x</span>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="reorder_point_multiplier">When to reorder</label>
+          <div style="display: flex; align-items: center; gap: var(--space-3);">
+            <input type="range" id="reorder_point_multiplier" name="reorder_point_multiplier" min="0.5" max="2.0" step="0.05" value="1.0" style="flex: 1;">
+            <span id="reorderPointMultiplierValue" style="width: 50px; text-align: right; font-family: var(--font-mono); font-weight: var(--font-weight-semibold);">1.0x</span>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="order_quantity_multiplier">How much to order</label>
+          <div style="display: flex; align-items: center; gap: var(--space-3);">
+            <input type="range" id="order_quantity_multiplier" name="order_quantity_multiplier" min="0.5" max="3.0" step="0.1" value="1.0" style="flex: 1;">
+            <span id="orderQuantityMultiplierValue" style="width: 50px; text-align: right; font-family: var(--font-mono); font-weight: var(--font-weight-semibold);">1.0x</span>
+          </div>
+        </div>
+
+          </div>
+        </details>
+
+        <!-- Actions -->
+        <div class="form-actions simulation-actions" style="margin-top: 0; padding-top: 0; border-top: none;">
+          <button type="submit" id="runSimulationBtn" class="btn btn-primary btn-full btn-lg">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polygon points="5 3 19 12 5 21 5 3"/>
+            </svg>
+            Run this scenario
+          </button>
+          <button type="button" id="resetFormBtn" class="btn btn-ghost btn-full">
+            Reset to Defaults
+          </button>
+        </div>
+      </form>
+    </div>
+  </section>
+
+  <!-- Results Panel -->
+  <section class="card simulation-results" aria-labelledby="resultsTitle">
+    <header class="card-header">
+      <h2 class="card-title" id="resultsTitle">Simulation Results</h2>
+      <div class="card-subtitle" id="resultsSubtitle">Your results will appear here after a run.</div>
+    </header>
+    <div class="card-body">
+      <div id="simulationError" class="simulation-error" role="alert" hidden></div>
+      <!-- Loading State -->
+      <div id="loadingState" class="loading" style="display: none;">
+        <div class="spinner"></div>
+        <span style="margin-left: var(--space-3); color: var(--color-text-secondary);">Running simulation...</span>
+      </div>
+
+      <!-- Empty State -->
+      <div id="emptyState" class="empty-state">
+        <svg class="empty-state-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+          <rect x="2" y="3" width="20" height="14" rx="2"/>
+          <path d="M8 17h8"/>
+          <path d="M12 11v6"/>
+        </svg>
+        <h3 class="empty-state-title">Your results will appear here</h3>
+        <p class="empty-state-text">Choose a situation, then run it to see the potential impact on revenue, profit, stock and cash.</p>
+      </div>
+
+      <!-- Results Content -->
+      <div id="resultsContent" style="display: none;">
+        <!-- Summary KPIs -->
+        <div class="kpi-grid" id="resultsKpis" style="margin-bottom: var(--space-6);"></div>
+
+        <!-- Charts Tabs -->
+        <div class="tabs" style="margin-bottom: var(--space-4);" role="tablist">
+          <button class="tab-btn active" role="tab" aria-selected="true" data-tab="timeseries">Over time</button>
+          <button class="tab-btn" role="tab" aria-selected="false" data-tab="products">By Product</button>
+          <button class="tab-btn" role="tab" aria-selected="false" data-tab="cashflow">Cash Flow</button>
+        </div>
+
+        <div class="tab-panel active" role="tabpanel" id="timeseries" aria-labelledby="timeseries-tab">
+          <div class="chart-container" style="height: 350px;">
+            <canvas id="timeseriesChart"></canvas>
+          </div>
+        </div>
+
+        <div class="tab-panel" role="tabpanel" id="products" aria-labelledby="products-tab">
+          <div class="chart-container" style="height: 350px;">
+            <canvas id="productsChart"></canvas>
+          </div>
+        </div>
+
+        <div class="tab-panel" role="tabpanel" id="cashflow" aria-labelledby="cashflow-tab">
+          <div class="chart-container" style="height: 350px;">
+            <canvas id="cashflowChart"></canvas>
+          </div>
+        </div>
+
+        <!-- Product Details Table -->
+        <h3 style="font-size: var(--font-size-lg); font-weight: var(--font-weight-semibold); margin: var(--space-6) 0 var(--space-4);">Product-Level Results</h3>
+        <div class="table-container">
+          <table class="table" data-sortable id="productResultsTable">
+            <thead>
+              <tr>
+                <th>Product</th>
+                <th class="numeric" data-type="numeric">Opening stock</th>
+                <th class="numeric" data-type="numeric">Total demand</th>
+                <th class="numeric" data-type="numeric">Units sold</th>
+                <th class="numeric" data-type="numeric">Demand not met</th>
+                <th class="numeric" data-type="numeric">Stock left</th>
+                <th class="numeric" data-type="numeric">Revenue</th>
+                <th class="numeric" data-type="numeric">Cost of goods sold</th>
+                <th class="numeric" data-type="numeric">Gross profit</th>
+                <th class="numeric" data-type="numeric">Days out of stock</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+
+        <!-- Actions -->
+        <div class="card-footer">
+          <a href="{{ url_for('scenarios.index') }}" class="btn btn-secondary">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="3" width="18" height="18" rx="2"/>
+              <path d="M9 9h6v6H9z"/>
+              <path d="M15 15h3v3h-3z"/>
+            </svg>
+            Browse comparisons
+          </a>
+          <a href="{{ url_for('advisor.index') }}" class="btn btn-ghost">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="10"/>
+              <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/>
+              <line x1="12" y1="17" x2="12.01" y2="17"/>
+            </svg>
+            Open AI Advisor
+          </a>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+  const form = document.getElementById('simulationForm');
+  const runBtn = document.getElementById('runSimulationBtn');
+  const resetBtn = document.getElementById('resetFormBtn');
+  const quickScenarios = document.querySelectorAll('.quick-scenario');
+  const presetFeedback = document.getElementById('presetFeedback');
+  const loadingState = document.getElementById('loadingState');
+  const emptyState = document.getElementById('emptyState');
+  const resultsContent = document.getElementById('resultsContent');
+  const simulationError = document.getElementById('simulationError');
+  const resultsSubtitle = document.getElementById('resultsSubtitle');
+  const resultsKpis = document.getElementById('resultsKpis');
+  const timeseriesChart = document.getElementById('timeseriesChart');
+  const productsChart = document.getElementById('productsChart');
+  const cashflowChart = document.getElementById('cashflowChart');
+  const productResultsTable = document.getElementById('productResultsTable').querySelector('tbody');
+  // Range input value displays
+  const rangeInputs = {
+    'demand_multiplier': 'demandMultiplierValue',
+    'lead_time_multiplier': 'leadTimeMultiplierValue',
+    'selling_price_multiplier': 'sellingPriceMultiplierValue',
+    'purchase_cost_multiplier': 'purchaseCostMultiplierValue',
+    'safety_stock_multiplier': 'safetyStockMultiplierValue',
+    'reorder_point_multiplier': 'reorderPointMultiplierValue',
+    'order_quantity_multiplier': 'orderQuantityMultiplierValue',
+  };
+
+  Object.entries(rangeInputs).forEach(([inputId, outputId]) => {
+    const input = document.getElementById(inputId);
+    const output = document.getElementById(outputId);
+    if (input && output) {
+      input.addEventListener('input', () => {
+        output.textContent = parseFloat(input.value).toFixed(2) + 'x';
+      });
+    }
+  });
+
+  // Elastic demand mode toggle
+  const demandMode = document.getElementById('demand_mode');
+  const elasticityGroup = document.getElementById('elasticityGroup');
+  demandMode.addEventListener('change', () => {
+    elasticityGroup.style.display = demandMode.value === 'elastic' ? 'block' : 'none';
+  });
+
+  // Quick scenario buttons
+  quickScenarios.forEach(btn => {
+    btn.addEventListener('click', () => {
+      const scenario = btn.dataset.scenario;
+      applyQuickScenario(scenario);
+    });
+  });
+
+  function applyQuickScenario(scenario) {
+    // Reset form first
+    form.reset();
+    quickScenarios.forEach(button => button.setAttribute('aria-pressed', 'false'));
+
+    // Apply scenario-specific values
+    const scenarios = {
+      baseline: {
+        horizon: 30,
+        demand_multiplier: 1.0,
+        lead_time_multiplier: 1.0,
+        selling_price_multiplier: 1.0,
+        purchase_cost_multiplier: 1.0,
+        safety_stock_multiplier: 1.0,
+        reorder_point_multiplier: 1.0,
+        order_quantity_multiplier: 1.0,
+        demand_mode: 'fixed',
+      },
+      demand_increase: {
+        horizon: 30,
+        demand_multiplier: 1.2,
+        lead_time_multiplier: 1.0,
+        selling_price_multiplier: 1.0,
+        purchase_cost_multiplier: 1.0,
+        safety_stock_multiplier: 1.0,
+        reorder_point_multiplier: 1.0,
+        order_quantity_multiplier: 1.0,
+        demand_mode: 'fixed',
+      },
+      demand_decrease: {
+        horizon: 30,
+        demand_multiplier: 0.8,
+        lead_time_multiplier: 1.0,
+        selling_price_multiplier: 1.0,
+        purchase_cost_multiplier: 1.0,
+        safety_stock_multiplier: 1.0,
+        reorder_point_multiplier: 1.0,
+        order_quantity_multiplier: 1.0,
+        demand_mode: 'fixed',
+      },
+      lead_time_delay: {
+        horizon: 30,
+        demand_multiplier: 1.0,
+        lead_time_multiplier: 2.0,
+        selling_price_multiplier: 1.0,
+        purchase_cost_multiplier: 1.0,
+        safety_stock_multiplier: 1.0,
+        reorder_point_multiplier: 1.0,
+        order_quantity_multiplier: 1.0,
+        demand_mode: 'fixed',
+      },
+      safety_stock_increase: {
+        horizon: 30,
+        demand_multiplier: 1.0,
+        lead_time_multiplier: 1.0,
+        selling_price_multiplier: 1.0,
+        purchase_cost_multiplier: 1.0,
+        safety_stock_multiplier: 1.5,
+        reorder_point_multiplier: 1.0,
+        order_quantity_multiplier: 1.0,
+        demand_mode: 'fixed',
+      },
+      festival_stress: {
+        horizon: 30,
+        demand_multiplier: 1.35,
+        lead_time_multiplier: 1.5,
+        selling_price_multiplier: 1.0,
+        purchase_cost_multiplier: 1.1,
+        safety_stock_multiplier: 1.0,
+        reorder_point_multiplier: 1.0,
+        order_quantity_multiplier: 1.0,
+        demand_mode: 'fixed',
+      },
+    };
+
+    const values = scenarios[scenario];
+    if (!values) return;
+
+    Object.entries(values).forEach(([key, value]) => {
+      const input = document.getElementById(key);
+      if (input) {
+        input.value = value;
+        // Trigger input event for range displays
+        input.dispatchEvent(new Event('input'));
+      }
+    });
+    demandMode.dispatchEvent(new Event('change'));
+    const selectedPreset = Array.from(quickScenarios).find(button => button.dataset.scenario === scenario);
+    if (selectedPreset) {
+      selectedPreset.setAttribute('aria-pressed', 'true');
+      presetFeedback.textContent = `${selectedPreset.querySelector('.preset-title').textContent} is ready. Adjust the settings if needed, then run the scenario.`;
+    }
+  }
+
+  // Reset form
+  resetBtn.addEventListener('click', () => {
+    form.reset();
+    Object.values(rangeInputs).forEach(outputId => {
+      const output = document.getElementById(outputId);
+      if (output) output.textContent = '1.00x';
+    });
+    elasticityGroup.style.display = 'none';
+    quickScenarios.forEach(button => button.setAttribute('aria-pressed', 'false'));
+    presetFeedback.textContent = 'A preset fills in the assumptions; nothing runs until you choose “Run this scenario”.';
+  });
+
+  // Form submission
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    await runSimulation();
+  });
+
+  async function runSimulation() {
+    const formData = new FormData(form);
+    const data = {};
+
+    formData.forEach((value, key) => {
+      if (key === 'spike_day' || key === 'spike_multiplier') {
+        if (value) data[key] = key === 'spike_day' ? parseInt(value) : parseFloat(value);
+      } else {
+        data[key] = parseFloat(value) || value;
+      }
+    });
+
+    // Handle demand spikes
+    if (data.spike_day && data.spike_multiplier) {
+      data.demand_spike_days = { [data.spike_day]: data.spike_multiplier };
+    }
+    delete data.spike_day;
+    delete data.spike_multiplier;
+
+    // Show loading
+    runBtn.disabled = true;
+    runBtn.innerHTML = '<span class="spinner" style="width: 20px; height: 20px; margin-right: var(--space-2);"></span>Running scenario...';
+    loadingState.style.display = 'flex';
+    emptyState.style.display = 'none';
+    resultsContent.style.display = 'none';
+    simulationError.hidden = true;
+
+    try {
+      const response = await fetch('{{ url_for("simulation.run_simulation") }}', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'X-CSRFToken': document.querySelector('meta[name="csrf-token"]').content,
+        },
+        body: new URLSearchParams(data).toString(),
+      });
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(result.error || 'Simulation failed');
+      }
+
+      displayResults(result.result);
+    } catch (error) {
+      simulationError.textContent = `We couldn't run this scenario: ${error.message}`;
+      simulationError.hidden = false;
+      resultsContent.style.display = 'none';
+      emptyState.style.display = 'flex';
+    } finally {
+      runBtn.disabled = false;
+      runBtn.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"/></svg>Run this scenario';
+      loadingState.style.display = 'none';
+    }
+  }
+
+  function displayResults(result) {
+    emptyState.style.display = 'none';
+    resultsContent.style.display = 'block';
+    resultsSubtitle.textContent = `Simulation covers ${result.simulation_horizon} days • based on your chosen assumptions`;
+
+    // KPIs
+    const fulfillmentPct = (result.demand_fulfillment_rate * 100).toFixed(1);
+    const grossMargin = result.total_revenue > 0 ? ((result.gross_profit / result.total_revenue) * 100).toFixed(1) : 0;
+
+    resultsKpis.innerHTML = `
+      <article class="kpi-card">
+        <div class="kpi-icon revenue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg></div>
+        <div class="kpi-content"><div class="kpi-label">Total Revenue</div><div class="kpi-value">${FlowTwin.formatCurrency(result.total_revenue)}</div></div>
+      </article>
+      <article class="kpi-card">
+        <div class="kpi-icon" style="background: linear-gradient(135deg, #ef4444, #dc2626);"><svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></div>
+        <div class="kpi-content"><div class="kpi-label">Cost of goods sold</div><div class="kpi-value">${FlowTwin.formatCurrency(result.total_cogs)}</div></div>
+      </article>
+      <article class="kpi-card">
+        <div class="kpi-icon profit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg></div>
+        <div class="kpi-content"><div class="kpi-label">Gross Profit</div><div class="kpi-value">${FlowTwin.formatCurrency(result.gross_profit)}</div><div class="kpi-change ${result.gross_profit >= 0 ? 'positive' : 'negative'}">Margin: ${grossMargin}%</div></div>
+      </article>
+      <article class="kpi-card">
+        <div class="kpi-icon" style="background: linear-gradient(135deg, #8b5cf6, #7c3aed);"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></div>
+        <div class="kpi-content"><div class="kpi-label">Supplier purchases</div><div class="kpi-value">${FlowTwin.formatCurrency(result.purchasing_expenditure)}</div></div>
+      </article>
+      <article class="kpi-card">
+        <div class="kpi-icon units"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg></div>
+        <div class="kpi-content"><div class="kpi-label">Stock left</div><div class="kpi-value">${FlowTwin.formatNumber(result.ending_stock)}</div></div>
+      </article>
+      <article class="kpi-card">
+        <div class="kpi-icon ${result.unmet_demand_units > 0 ? 'error' : 'profit'}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg></div>
+        <div class="kpi-content"><div class="kpi-label">Customer demand met</div><div class="kpi-value">${fulfillmentPct}%</div><div class="kpi-change ${result.unmet_demand_units > 0 ? 'negative' : 'positive'}">Demand not met: ${FlowTwin.formatNumber(result.unmet_demand_units)}</div></div>
+      </article>
+      <article class="kpi-card">
+        <div class="kpi-icon warning"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="6" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg></div>
+        <div class="kpi-content"><div class="kpi-label">Days out of stock</div><div class="kpi-value">${result.stockout_days}</div></div>
+      </article>
+      <article class="kpi-card">
+        <div class="kpi-icon" style="background: linear-gradient(135deg, #f59e0b, #d97706);"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg></div>
+        <div class="kpi-content"><div class="kpi-label">Peak cash needed</div><div class="kpi-value">${FlowTwin.formatCurrency(result.peak_funding_requirement)}</div></div>
+      </article>
+    `;
+
+    // Time Series Chart
+    if (result.daily_results && result.daily_results.length > 0) {
+      const daily = result.daily_results;
+      FlowTwin.createChart('timeseriesChart', {
+        type: 'line',
+        data: {
+          labels: daily.map(d => d.date.substring(5)), // MM-DD
+          datasets: [
+            { label: 'Revenue', data: daily.map(d => d.total_revenue), borderColor: '#10b981', backgroundColor: 'rgba(16,185,129,0.1)', fill: true, tension: 0.3, pointRadius: 0, pointHoverRadius: 4, yAxisID: 'y' },
+            { label: 'Gross Profit', data: daily.map(d => d.gross_profit), borderColor: '#06d6a0', backgroundColor: 'rgba(6,214,160,0.1)', fill: true, tension: 0.3, pointRadius: 0, pointHoverRadius: 4, yAxisID: 'y' },
+            { label: 'Purchasing', data: daily.map(d => d.total_purchasing), borderColor: '#8b5cf6', backgroundColor: 'rgba(139,92,246,0.1)', fill: true, tension: 0.3, pointRadius: 0, pointHoverRadius: 4, yAxisID: 'y' },
+            { label: 'Ending Stock', data: daily.map(d => d.ending_stock), borderColor: '#3b82f6', backgroundColor: 'rgba(59,130,246,0.1)', fill: false, tension: 0.3, pointRadius: 0, pointHoverRadius: 4, yAxisID: 'y1', borderDash: [5, 5] },
+            { label: 'Unmet Demand', data: daily.map(d => d.total_unmet), borderColor: '#ef4444', backgroundColor: 'rgba(239,68,68,0.1)', fill: true, tension: 0.3, pointRadius: 0, pointHoverRadius: 4, yAxisID: 'y1' },
+          ]
+        },
+        options: {
+          scales: {
+            y: { type: 'linear', position: 'left', beginAtZero: true, title: { display: true, text: '₹', color: '#64748b', font: { size: 11 } }, grid: { color: '#e5eae6' }, ticks: { color: '#64748b', callback: v => '₹' + v.toLocaleString() } },
+            y1: { type: 'linear', position: 'right', beginAtZero: true, title: { display: true, text: 'Units', color: '#64748b', font: { size: 11 } }, grid: { drawOnChartArea: false }, ticks: { color: '#64748b' } },
+            x: { grid: { color: '#e5eae6' }, ticks: { color: '#64748b' } },
+          }
+        }
+      });
+
+      // Cash Flow Chart
+      let cumulativeCashFlow = 0;
+      const cumulative = daily.map(d => {
+        cumulativeCashFlow += d.total_revenue - d.total_cogs - d.total_purchasing;
+        return cumulativeCashFlow;
+      });
+
+      FlowTwin.createChart('cashflowChart', {
+        type: 'line',
+        data: {
+          labels: daily.map(d => d.date.substring(5)),
+          datasets: [
+            { label: 'Daily Net Cash Flow', data: daily.map(d => d.total_revenue - d.total_cogs - d.total_purchasing), borderColor: '#06d6a0', backgroundColor: 'rgba(6,214,160,0.1)', fill: true, tension: 0.3, pointRadius: 0, pointHoverRadius: 4, yAxisID: 'y' },
+            { label: 'Cumulative', data: cumulative, borderColor: '#3b82f6', backgroundColor: 'rgba(59,130,246,0.1)', fill: true, tension: 0.3, pointRadius: 0, pointHoverRadius: 4, yAxisID: 'y', borderWidth: 2 },
+          ]
+        },
+        options: {
+          scales: {
+            y: { type: 'linear', position: 'left', title: { display: true, text: '₹', color: '#64748b', font: { size: 11 } }, grid: { color: '#e5eae6' }, ticks: { color: '#64748b', callback: v => '₹' + v.toLocaleString() } },
+            x: { grid: { color: '#e5eae6' }, ticks: { color: '#64748b' } },
+          }
+        }
+      });
+
+      // Products Chart - Top 10 by Revenue
+      const productResults = Object.values(result.product_results || {});
+      productResults.sort((a, b) => b.total_revenue - a.total_revenue);
+      const topProducts = productResults.slice(0, 10);
+
+      FlowTwin.createChart('productsChart', {
+        type: 'bar',
+        data: {
+          labels: topProducts.map(p => p.name.length > 20 ? p.name.substring(0,20)+'…' : p.name),
+          datasets: [
+            { label: 'Revenue', data: topProducts.map(p => p.total_revenue), backgroundColor: 'rgba(16,185,129,0.7)', borderColor: '#10b981', borderWidth: 1, borderRadius: 4 },
+            { label: 'Gross Profit', data: topProducts.map(p => p.gross_profit), backgroundColor: 'rgba(6,214,160,0.7)', borderColor: '#06d6a0', borderWidth: 1, borderRadius: 4 },
+            { label: 'Unmet Demand', data: topProducts.map(p => p.total_unmet), backgroundColor: 'rgba(239,68,68,0.7)', borderColor: '#ef4444', borderWidth: 1, borderRadius: 4 },
+          ]
+        },
+        options: {
+          indexAxis: 'y',
+          scales: {
+            x: { beginAtZero: true, grid: { color: '#e5eae6' }, ticks: { color: '#64748b', callback: v => '₹' + v.toLocaleString() } },
+            y: { grid: { color: '#e5eae6' }, ticks: { color: '#64748b' } },
+          }
+        }
+      });
+
+      // Product Results Table
+      productResultsTable.innerHTML = productResults.map(p => `
+        <tr>
+          <td><strong>${p.product_id}</strong><br><small style="color: var(--color-text-muted);">${p.name}</small></td>
+          <td class="numeric">${FlowTwin.formatNumber(p.opening_stock || (p.ending_stock + p.total_sold))}</td>
+          <td class="numeric">${FlowTwin.formatNumber(Math.round(p.avg_daily_demand * result.simulation_horizon))}</td>
+          <td class="numeric">${FlowTwin.formatNumber(p.total_sold)}</td>
+          <td class="numeric" style="color: ${p.total_unmet > 0 ? 'var(--color-error)' : 'var(--color-text-primary)'}">${FlowTwin.formatNumber(p.total_unmet)}</td>
+          <td class="numeric">${FlowTwin.formatNumber(p.ending_stock)}</td>
+          <td class="numeric">${FlowTwin.formatCurrency(p.total_revenue)}</td>
+          <td class="numeric">${FlowTwin.formatCurrency(p.total_cogs)}</td>
+          <td class="numeric">${FlowTwin.formatCurrency(p.gross_profit)}</td>
+          <td class="numeric">${p.stockout_days}</td>
+        </tr>
+      `).join('');
+    }
+
+  }
+});
+</script>
+{% endblock %}

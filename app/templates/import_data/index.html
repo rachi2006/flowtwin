@@ -1,0 +1,493 @@
+{% extends "base.html" %}
+
+{% block title %}Data Import — {{ app_name }}{% endblock %}
+
+{% block page_title %}Data Import{% endblock %}
+
+{% block content %}
+<section class="page-intro" aria-labelledby="importIntroTitle">
+  <span class="eyebrow">CHECK YOUR FILE BEFORE USING IT</span>
+  <h2 id="importIntroTitle">Preview a data file</h2>
+  <p>Choose a data type, start with the matching template, and preview your file to find problems before you continue.</p>
+</section>
+
+<div class="import-layout">
+  <!-- Upload Section -->
+  <section class="card" aria-labelledby="uploadTitle">
+    <header class="card-header">
+      <h2 class="card-title" id="uploadTitle">Choose a file to preview</h2>
+      <div class="card-subtitle">CSV or Excel (.xlsx) — Max 16 MB</div>
+    </header>
+    <div class="card-body">
+      <form id="importForm" enctype="multipart/form-data">
+        <div class="form-group">
+          <label class="form-label" for="entity_type">Data Type</label>
+          <select id="entity_type" name="entity_type" class="form-select" required>
+            <option value="">Select data type</option>
+            <option value="products">Products</option>
+            <option value="suppliers">Suppliers</option>
+            <option value="sales">Sales History</option>
+            <option value="purchase_orders">Purchase Orders</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="file">File</label>
+          <div class="file-upload" id="fileUpload" role="group" aria-label="Choose a CSV or Excel file">
+            <input type="file" id="file" name="file" accept=".csv,.xlsx" required style="display: none;">
+            <div class="file-upload-content">
+              <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="color: var(--color-border-default); margin-bottom: var(--space-3);">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="17 8 12 3 7 8"/>
+                <line x1="12" y1="3" x2="12" y2="15"/>
+              </svg>
+              <p style="color: var(--color-text-secondary); margin-bottom: var(--space-2);">Drag & drop or click to select</p>
+              <p style="font-size: var(--font-size-xs); color: var(--color-text-muted);">CSV, XLSX — Max 16 MB</p>
+              <button type="button" id="chooseFileBtn" class="btn btn-secondary btn-sm" style="margin-top: var(--space-3);">Browse files</button>
+            </div>
+            <div class="file-upload-selected" style="display: none; align-items: center; gap: var(--space-3); padding: var(--space-3); background: var(--color-bg-tertiary); border-radius: var(--radius-md);">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                <polyline points="14 2 14 8 20 8"/>
+              </svg>
+              <span id="fileName" aria-live="polite" style="flex: 1; font-weight: var(--font-weight-medium);"></span>
+              <button type="button" id="fileRemove" class="btn btn-icon btn-ghost" aria-label="Remove file">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <line x1="18" y1="6" x2="6" y2="18"/>
+                  <line x1="6" y1="6" x2="18" y2="18"/>
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <p class="form-help">Imports only add new records. Existing business data is never replaced.</p>
+
+        <div class="form-actions">
+          <button type="button" id="previewBtn" class="btn btn-secondary" disabled>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+              <circle cx="12" cy="12" r="3"/>
+            </svg>
+            Preview & Validate
+          </button>
+        </div>
+      </form>
+      <div id="importFeedback" class="feedback-message" role="status" aria-live="polite" hidden></div>
+      {% if current_user.business_id %}
+      <p class="form-help import-storage-note">Preview your file, correct all validation errors, then confirm to save it to your business.</p>
+      {% else %}
+      <p class="form-help import-storage-note">Demo mode is preview-only. Create or sign in to a business account to save imports.</p>
+      {% endif %}
+
+      <!-- Preview Results -->
+      <div id="previewResults" style="display: none; margin-top: var(--space-6);" aria-live="polite">
+        <h3 id="previewTitle" tabindex="-1" style="font-size: var(--font-size-lg); font-weight: var(--font-weight-semibold); margin-bottom: var(--space-4);">Preview &amp; Validation Results</h3>
+
+        <div class="kpi-grid" style="margin-bottom: var(--space-4);">
+          <div class="kpi-card" style="border-color: var(--color-success);">
+            <div class="kpi-content">
+              <div class="kpi-label">Accepted</div>
+              <div class="kpi-value" style="color: var(--color-success);" id="previewAccepted">0</div>
+            </div>
+          </div>
+          <div class="kpi-card" style="border-color: var(--color-error);">
+            <div class="kpi-content">
+              <div class="kpi-label">Rejected</div>
+              <div class="kpi-value" style="color: var(--color-error);" id="previewRejected">0</div>
+            </div>
+          </div>
+          <div class="kpi-card" style="border-color: var(--color-warning);">
+            <div class="kpi-content">
+              <div class="kpi-label">Skipped</div>
+              <div class="kpi-value" style="color: var(--color-warning);" id="previewSkipped">0</div>
+            </div>
+          </div>
+        </div>
+
+        <div id="previewErrors" style="display: none;">
+          <h4 style="font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); color: var(--color-error); margin-bottom: var(--space-3);">Errors</h4>
+          <div class="table-container" style="max-height: 300px;">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th>Row</th>
+                  <th>Field</th>
+                  <th>Message</th>
+                  <th>Value</th>
+                </tr>
+              </thead>
+              <tbody id="errorsTableBody">
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="previewWarnings" style="display: none; margin-top: var(--space-4);">
+          <h4 style="font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); color: var(--color-warning); margin-bottom: var(--space-3);">Warnings</h4>
+          <ul id="warningsList" style="list-style: none; display: grid; gap: var(--space-2);">
+          </ul>
+        </div>
+
+        <div id="previewData" style="margin-top: var(--space-4);">
+          <h4 style="font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); margin-bottom: var(--space-3);">Preview Data (first 10 rows)</h4>
+          <div class="table-container">
+            <table class="table" id="previewTable">
+              <thead></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+        {% if current_user.business_id %}
+        <div class="form-actions" style="margin-top: var(--space-4);">
+          <button type="button" id="confirmImportBtn" class="btn btn-primary" disabled>Confirm Import</button>
+        </div>
+        {% endif %}
+      </div>
+    </div>
+  </section>
+
+  <!-- Templates & Help -->
+  <section class="card" aria-labelledby="templatesTitle">
+    <header class="card-header">
+      <h2 class="card-title" id="templatesTitle">Download Templates</h2>
+      <div class="card-subtitle">Pre-formatted Excel files with example data</div>
+    </header>
+    <div class="card-body">
+      <div style="display: grid; gap: var(--space-3);">
+        <a href="{{ url_for('import_data.download_template', entity_type='combined') }}" class="btn btn-secondary" style="justify-content: flex-start; text-align: left;">
+          <div style="flex: 1;">
+            <div style="font-weight: var(--font-weight-medium);">Complete Template (All Sheets)</div>
+            <div style="font-size: var(--font-size-xs); color: var(--color-text-muted);">Products, Suppliers, Sales, Purchase Orders in one file</div>
+          </div>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="17 8 12 3 7 8"/>
+            <line x1="12" y1="3" x2="12" y2="15"/>
+          </svg>
+        </a>
+
+        <a href="{{ url_for('import_data.download_template', entity_type='products') }}" class="btn btn-ghost" style="justify-content: flex-start; text-align: left;">
+          <div style="flex: 1;">
+            <div style="font-weight: var(--font-weight-medium);">Products Template</div>
+            <div style="font-size: var(--font-size-xs); color: var(--color-text-muted);">Product ID, name, category, supplier, costs, stock, reorder</div>
+          </div>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="17 8 12 3 7 8"/>
+            <line x1="12" y1="3" x2="12" y2="15"/>
+          </svg>
+        </a>
+
+        <a href="{{ url_for('import_data.download_template', entity_type='suppliers') }}" class="btn btn-ghost" style="justify-content: flex-start; text-align: left;">
+          <div style="flex: 1;">
+            <div style="font-weight: var(--font-weight-medium);">Suppliers Template</div>
+            <div style="font-size: var(--font-size-xs); color: var(--color-text-muted);">Supplier ID, name, contact, lead time, payment terms</div>
+          </div>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="17 8 12 3 7 8"/>
+            <line x1="12" y1="3" x2="12" y2="15"/>
+          </svg>
+        </a>
+
+        <a href="{{ url_for('import_data.download_template', entity_type='sales') }}" class="btn btn-ghost" style="justify-content: flex-start; text-align: left;">
+          <div style="flex: 1;">
+            <div style="font-weight: var(--font-weight-medium);">Sales History Template</div>
+            <div style="font-size: var(--font-size-xs); color: var(--color-text-muted);">Product ID, date, units sold, price, revenue</div>
+          </div>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="17 8 12 3 7 8"/>
+            <line x1="12" y1="3" x2="12" y2="15"/>
+          </svg>
+        </a>
+
+        <a href="{{ url_for('import_data.download_template', entity_type='purchase_orders') }}" class="btn btn-ghost" style="justify-content: flex-start; text-align: left;">
+          <div style="flex: 1;">
+            <div style="font-weight: var(--font-weight-medium);">Purchase Orders Template</div>
+            <div style="font-size: var(--font-size-xs); color: var(--color-text-muted);">Order ID, supplier, product, quantity, cost, dates</div>
+          </div>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="17 8 12 3 7 8"/>
+            <line x1="12" y1="3" x2="12" y2="15"/>
+          </svg>
+        </a>
+      </div>
+
+      <div style="margin-top: var(--space-6); padding: var(--space-4); background: var(--color-bg-tertiary); border-radius: var(--radius-md); border: 1px solid var(--color-border-subtle);">
+        <h4 style="font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); margin-bottom: var(--space-3);">Import Guidelines</h4>
+        <ul style="list-style: none; display: grid; gap: var(--space-2); font-size: var(--font-size-sm); color: var(--color-text-secondary);">
+          <li style="display: flex; align-items: flex-start; gap: var(--space-2);"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--color-success); flex-shrink: 0; margin-top: 2px;"><polyline points="20 6 9 17 4 12"/></svg> Use the templates — column names must match exactly</li>
+          <li style="display: flex; align-items: flex-start; gap: var(--space-2);"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--color-success); flex-shrink: 0; margin-top: 2px;"><polyline points="20 6 9 17 4 12"/></svg> Dates in YYYY-MM-DD format (also accepts DD/MM/YYYY)</li>
+          <li style="display: flex; align-items: flex-start; gap: var(--space-2);"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--color-success); flex-shrink: 0; margin-top: 2px;"><polyline points="20 6 9 17 4 12"/></svg> Supplier IDs must exist before importing products/sales/orders</li>
+          <li style="display: flex; align-items: flex-start; gap: var(--space-2);"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--color-success); flex-shrink: 0; margin-top: 2px;"><polyline points="20 6 9 17 4 12"/></svg> Product IDs must exist before importing sales/purchase orders</li>
+          <li style="display: flex; align-items: flex-start; gap: var(--space-2);"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--color-success); flex-shrink: 0; margin-top: 2px;"><polyline points="20 6 9 17 4 12"/></svg> Preview validates every row before any data is imported</li>
+          <li style="display: flex; align-items: flex-start; gap: var(--space-2);"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--color-success); flex-shrink: 0; margin-top: 2px;"><polyline points="20 6 9 17 4 12"/></svg> No data is changed until you explicitly confirm</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- Demo Data Loader -->
+<section class="card" style="margin-top: var(--space-6); max-width: 600px;">
+  <div class="card-body" style="text-align: center;">
+    <h3 style="font-size: var(--font-size-lg); font-weight: var(--font-weight-semibold); margin-bottom: var(--space-3);">Save sample data to MongoDB</h3>
+    <p style="color: var(--color-text-secondary); margin-bottom: var(--space-4);">This saves a sample grocery dataset to a separate demo business. Demo mode already includes sample data, so you do not need this just to explore the app.</p>
+    {% if not current_user.business_id %}
+    <form action="{{ url_for('import_data.load_demo_data') }}" method="POST">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit" class="btn btn-primary btn-lg">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+          <polyline points="17 8 12 3 7 8"/>
+          <line x1="12" y1="3" x2="12" y2="15"/>
+        </svg>
+        Save sample data
+      </button>
+    </form>
+    {% endif %}
+  </div>
+</section>
+
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+  const fileInput = document.getElementById('file');
+  const fileUpload = document.getElementById('fileUpload');
+  const chooseFileBtn = document.getElementById('chooseFileBtn');
+  const fileName = document.getElementById('fileName');
+  const fileRemove = document.getElementById('fileRemove');
+  const entitySelect = document.getElementById('entity_type');
+  const previewBtn = document.getElementById('previewBtn');
+  const confirmImportBtn = document.getElementById('confirmImportBtn');
+  const importForm = document.getElementById('importForm');
+  const importFeedback = document.getElementById('importFeedback');
+  const previewResults = document.getElementById('previewResults');
+  const previewAccepted = document.getElementById('previewAccepted');
+  const previewRejected = document.getElementById('previewRejected');
+  const previewSkipped = document.getElementById('previewSkipped');
+  const previewErrors = document.getElementById('previewErrors');
+  const errorsTableBody = document.getElementById('errorsTableBody');
+  const previewWarnings = document.getElementById('previewWarnings');
+  const warningsList = document.getElementById('warningsList');
+  const previewTable = document.getElementById('previewTable');
+
+  // File upload UI
+  fileUpload.addEventListener('click', (event) => {
+    if (!event.target.closest('button')) fileInput.click();
+  });
+  chooseFileBtn.addEventListener('click', (event) => {
+    event.stopPropagation();
+    fileInput.click();
+  });
+  fileUpload.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    fileUpload.classList.add('drag-over');
+  });
+  fileUpload.addEventListener('dragleave', () => fileUpload.classList.remove('drag-over'));
+  fileUpload.addEventListener('drop', (e) => {
+    e.preventDefault();
+    fileUpload.classList.remove('drag-over');
+    if (e.dataTransfer.files.length) {
+      fileInput.files = e.dataTransfer.files;
+      handleFileSelect();
+    }
+  });
+
+  fileInput.addEventListener('change', handleFileSelect);
+  fileRemove.addEventListener('click', (e) => {
+    e.stopPropagation();
+    fileInput.value = '';
+    updateFileUI();
+  });
+
+  function handleFileSelect() {
+    resetPreview();
+    if (fileInput.files.length) {
+      const file = fileInput.files[0];
+      fileName.textContent = file.name;
+      fileUpload.querySelector('.file-upload-content').style.display = 'none';
+      fileUpload.querySelector('.file-upload-selected').style.display = 'flex';
+      validateForm();
+    } else {
+      updateFileUI();
+    }
+  }
+
+  function updateFileUI() {
+    resetPreview();
+    fileUpload.querySelector('.file-upload-content').style.display = 'block';
+    fileUpload.querySelector('.file-upload-selected').style.display = 'none';
+    validateForm();
+  }
+
+  entitySelect.addEventListener('change', () => {
+    resetPreview();
+    validateForm();
+  });
+  function validateForm() {
+    const hasFile = fileInput.files.length > 0;
+    const hasEntity = entitySelect.value !== '';
+    previewBtn.disabled = !(hasFile && hasEntity);
+  }
+
+  function resetPreview() {
+    previewResults.style.display = 'none';
+    importFeedback.hidden = true;
+  }
+
+  function showFeedback(message, kind) {
+    importFeedback.textContent = message;
+    importFeedback.className = `feedback-message feedback-${kind}`;
+    importFeedback.hidden = false;
+  }
+
+  function appendCells(row, values) {
+    values.forEach(value => {
+      const cell = document.createElement('td');
+      cell.textContent = value === null || value === undefined ? '' : String(value);
+      row.appendChild(cell);
+    });
+  }
+
+  function escapeHtml(value) {
+    const element = document.createElement('span');
+    element.textContent = value === null || value === undefined ? '' : String(value);
+    return element.innerHTML;
+  }
+
+  importForm.addEventListener('submit', event => event.preventDefault());
+
+  // Preview handler
+  previewBtn.addEventListener('click', async () => {
+    const formData = new FormData();
+    formData.append('file', fileInput.files[0]);
+    formData.append('entity_type', entitySelect.value);
+    formData.append('csrf_token', document.querySelector('meta[name="csrf-token"]').content);
+
+    previewBtn.disabled = true;
+    previewBtn.innerHTML = '<span class="spinner" style="width: 16px; height: 16px; margin-right: var(--space-2);"></span>Validating...';
+
+    try {
+      const response = await fetch('{{ url_for("import_data.preview_import") }}', {
+        method: 'POST',
+        headers: { 'X-CSRFToken': document.querySelector('meta[name="csrf-token"]').content },
+        body: formData,
+      });
+
+      let data;
+      try {
+        data = await response.json();
+      } catch {
+        throw new Error('The server could not read this file. Check its format and try again.');
+      }
+
+      if (!response.ok) {
+        throw new Error(data.error || 'Preview failed');
+      }
+
+      showPreview(data);
+      showFeedback(
+        `${data.accepted} row${data.accepted === 1 ? '' : 's'} accepted, ${data.rejected} rejected, and ${data.skipped} skipped. This is a preview only; no data was saved.`,
+        data.rejected > 0 ? 'warning' : 'success',
+      );
+      document.getElementById('previewTitle').focus();
+    } catch (error) {
+      showFeedback(error.message, 'error');
+    } finally {
+      validateForm();
+      previewBtn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>Preview & Validate';
+    }
+  });
+
+  function showPreview(data) {
+    previewResults.style.display = 'block';
+    previewAccepted.textContent = data.accepted;
+    previewRejected.textContent = data.rejected;
+    previewSkipped.textContent = data.skipped;
+    if (confirmImportBtn) {
+      confirmImportBtn.disabled = !(data.accepted > 0 && data.rejected === 0 && !data.imported);
+    }
+
+    // Errors
+    if (data.errors && data.errors.length > 0) {
+      previewErrors.style.display = 'block';
+      errorsTableBody.replaceChildren();
+      data.errors.forEach(error => {
+        const row = document.createElement('tr');
+        appendCells(row, [error.row, error.field, error.message, error.value]);
+        errorsTableBody.appendChild(row);
+      });
+    } else {
+      previewErrors.style.display = 'none';
+    }
+
+    // Warnings
+    if (data.warnings && data.warnings.length > 0) {
+      previewWarnings.style.display = 'block';
+      warningsList.innerHTML = data.warnings.map(w => `
+        <li style="display: flex; align-items: flex-start; gap: var(--space-2); padding: var(--space-2); background: var(--color-warning-bg); border-radius: var(--radius-sm);">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--color-warning); flex-shrink: 0; margin-top: 2px;">
+            <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+            <line x1="12" y1="9" x2="12" y2="13"/>
+            <line x1="12" y1="17" x2="12.01" y2="17"/>
+          </svg>
+          <span>${escapeHtml(w)}</span>
+        </li>
+      `).join('');
+    } else {
+      previewWarnings.style.display = 'none';
+    }
+
+    // Preview table
+    if (data.preview_data && data.preview_data.length > 0) {
+      const cols = Object.keys(data.preview_data[0]);
+      let thead = '<tr>' + cols.map(c => `<th>${escapeHtml(c.replace(/_/g, ' '))}</th>`).join('') + '</tr>';
+      let tbody = data.preview_data.map(row => {
+        return '<tr>' + cols.map(c => `<td>${escapeHtml(row[c])}</td>`).join('') + '</tr>';
+      }).join('');
+
+      previewTable.querySelector('thead').innerHTML = thead;
+      previewTable.querySelector('tbody').innerHTML = tbody;
+    } else {
+      previewTable.querySelector('thead').replaceChildren();
+      previewTable.querySelector('tbody').replaceChildren();
+    }
+  }
+
+  if (confirmImportBtn) {
+    confirmImportBtn.addEventListener('click', async () => {
+      const formData = new FormData();
+      formData.append('file', fileInput.files[0]);
+      formData.append('entity_type', entitySelect.value);
+      formData.append('csrf_token', document.querySelector('meta[name="csrf-token"]').content);
+      confirmImportBtn.disabled = true;
+      confirmImportBtn.textContent = 'Importing...';
+      try {
+        const response = await fetch('{{ url_for("import_data.confirm_import") }}', {
+          method: 'POST',
+          headers: { 'X-CSRFToken': document.querySelector('meta[name="csrf-token"]').content },
+          body: formData,
+        });
+        const data = await response.json();
+        if (data.accepted !== undefined) showPreview(data);
+        if (!response.ok) throw new Error(data.error || 'Import failed. No success was reported.');
+        showFeedback(data.message, 'success');
+        confirmImportBtn.disabled = true;
+        document.getElementById('previewTitle').focus();
+      } catch (error) {
+        showFeedback(error.message, 'error');
+      } finally {
+        confirmImportBtn.textContent = 'Confirm Import';
+      }
+    });
+  }
+
+});
+</script>
+{% endblock %}

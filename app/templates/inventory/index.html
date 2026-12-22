@@ -1,0 +1,192 @@
+{% extends "base.html" %}
+
+{% block title %}Inventory Explorer — {{ app_name }}{% endblock %}
+
+{% block page_title %}Inventory Explorer{% endblock %}
+
+{% block content %}
+<section class="page-intro" aria-labelledby="inventoryIntroTitle">
+  <span class="eyebrow">KNOW WHAT NEEDS ATTENTION</span>
+  <h2 id="inventoryIntroTitle">Find products to reorder</h2>
+  <p>Search or filter your products to check stock, risk, and suggested reorder quantities. Need to add records? Start with an import template.</p>
+  <a href="{{ url_for('import_data.import_index') }}" class="btn btn-secondary btn-sm">Go to data import</a>
+</section>
+
+<!-- Filters Bar -->
+<section class="card" style="margin-bottom: var(--space-6);">
+  <div class="card-body" style="padding: var(--space-4) var(--space-6);">
+    <form method="GET" class="filters-form" style="display: flex; flex-wrap: wrap; gap: var(--space-4); align-items: flex-end;">
+      <div class="form-group" style="margin-bottom: 0; flex: 1; min-width: 200px;">
+        <label class="form-label" for="search">Search</label>
+        <input type="text" id="search" name="search" class="form-input" placeholder="Product ID, name, category..." value="{{ current_filters.search }}">
+      </div>
+
+      <div class="form-group" style="margin-bottom: 0; min-width: 180px;">
+        <label class="form-label" for="category">Category</label>
+        <select id="category" name="category" class="form-select">
+          <option value="">All Categories</option>
+          {% for cat in categories %}
+          <option value="{{ cat }}" {% if current_filters.category == cat %}selected{% endif %}>{{ cat }}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="form-group" style="margin-bottom: 0; min-width: 180px;">
+        <label class="form-label" for="supplier">Supplier</label>
+        <select id="supplier" name="supplier" class="form-select">
+          <option value="">All Suppliers</option>
+          {% for sup_id, sup_name in suppliers %}
+          <option value="{{ sup_id }}" {% if current_filters.supplier == sup_id %}selected{% endif %}>{{ sup_name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="form-group" style="margin-bottom: 0; min-width: 160px;">
+        <label class="form-label" for="risk">Risk Status</label>
+        <select id="risk" name="risk" class="form-select">
+          <option value="">All Risks</option>
+          {% for risk in risk_statuses %}
+          <option value="{{ risk }}" {% if current_filters.risk == risk %}selected{% endif %}>{{ risk.replace('_', ' ').title() }}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div style="display: flex; gap: var(--space-2);">
+        <button type="submit" class="btn btn-primary">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="11" cy="11" r="8"/>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+          </svg>
+          Filter
+        </button>
+        <a href="{{ url_for('inventory.index') }}" class="btn btn-ghost">Clear</a>
+      </div>
+    </form>
+  </div>
+</section>
+
+<!-- Results Summary -->
+<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--space-4); flex-wrap: wrap; gap: var(--space-3);">
+  <div>
+    <strong>{{ pagination.start }}–{{ pagination.end }}</strong> of <strong>{{ pagination.total }}</strong> products
+    {% if current_filters.search or current_filters.category or current_filters.supplier or current_filters.risk %}
+    (filtered)
+    {% endif %}
+  </div>
+  <div style="display: flex; gap: var(--space-2);">
+    <a href="{{ url_for('import_data.download_template', entity_type='products') }}" class="btn btn-secondary btn-sm">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+        <polyline points="17 8 12 3 7 8"/>
+        <line x1="12" y1="3" x2="12" y2="15"/>
+      </svg>
+      Export CSV
+    </a>
+  </div>
+</div>
+
+<!-- Products Table -->
+<section class="card" aria-labelledby="productsTableTitle">
+  <div class="card-body" style="padding: 0;">
+    {% if products %}
+    <div class="table-container">
+      <table class="table" data-sortable>
+        <thead>
+          <tr>
+            <th data-sort="false">Product</th>
+            <th>Category</th>
+            <th>Supplier</th>
+            <th class="numeric" data-type="numeric">Stock</th>
+            <th class="numeric" data-type="numeric">Avg Daily Demand</th>
+            <th class="numeric" data-type="numeric">Coverage (Days)</th>
+            <th class="numeric" data-type="numeric">Reorder Point</th>
+            <th class="numeric" data-type="numeric">Suggested Qty</th>
+            <th>Risk Status</th>
+            <th class="numeric" data-type="numeric">Unit Cost</th>
+            <th class="numeric" data-type="numeric">Selling Price</th>
+            <th class="numeric" data-type="numeric">Value</th>
+            <th data-sort="false"></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for p in products %}
+          <tr>
+            <td>
+              <a href="{{ url_for('inventory.product_detail', product_id=p.product_id) }}" style="text-decoration: none; color: inherit;">
+                <div style="font-weight: var(--font-weight-medium);">{{ p.product_id }}</div>
+                <div style="font-size: var(--font-size-xs); color: var(--color-text-muted);">{{ p.name }}</div>
+              </a>
+            </td>
+            <td>{{ p.category }}</td>
+            <td>{{ p.supplier_name }}</td>
+            <td class="numeric">{{ p.current_stock|number }}</td>
+            <td class="numeric">{{ "%.2f"|format(p.avg_daily_demand) }}</td>
+            <td class="numeric">{% if p.stock_coverage_days %}{{ "%.1f"|format(p.stock_coverage_days) }}{% else %}∞{% endif %}</td>
+            <td class="numeric">{{ p.calculated_reorder_point|number }}</td>
+            <td class="numeric">{{ p.suggested_reorder_qty|number }}</td>
+            <td><span class="badge badge-{{ p.risk_status }}">{{ p.risk_status.replace('_', ' ').title() }}</span></td>
+            <td class="numeric">{{ p.unit_purchase_cost|currency }}</td>
+            <td class="numeric">{{ p.selling_price|currency }}</td>
+            <td class="numeric">{{ p.inventory_value|currency }}</td>
+            <td>
+              <a href="{{ url_for('inventory.product_detail', product_id=p.product_id) }}" class="btn btn-icon btn-ghost" aria-label="View details">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+                  <circle cx="12" cy="12" r="3"/>
+                </svg>
+              </a>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Pagination -->
+    {% if pagination.total_pages > 1 %}
+    <div class="card-footer">
+      <div class="pagination">
+        <a href="{{ url_for('inventory.index', category=current_filters.category, supplier=current_filters.supplier, risk=current_filters.risk, search=current_filters.search, page=1) }}" class="pagination-btn" {% if pagination.page == 1 %}disabled{% endif %} aria-label="First page">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="15 18 9 12 15 6"/>
+            <polyline points="15 18 9 12 15 6"/>
+          </svg>
+        </a>
+        <a href="{{ url_for('inventory.index', category=current_filters.category, supplier=current_filters.supplier, risk=current_filters.risk, search=current_filters.search, page=pagination.page - 1) }}" class="pagination-btn" {% if pagination.page == 1 %}disabled{% endif %} aria-label="Previous page">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="15 18 9 12 15 6"/>
+          </svg>
+        </a>
+
+        <span class="pagination-info">Page {{ pagination.page }} of {{ pagination.total_pages }}</span>
+
+        <a href="{{ url_for('inventory.index', category=current_filters.category, supplier=current_filters.supplier, risk=current_filters.risk, search=current_filters.search, page=pagination.page + 1) }}" class="pagination-btn" {% if pagination.page == pagination.total_pages %}disabled{% endif %} aria-label="Next page">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="9 18 15 12 9 6"/>
+          </svg>
+        </a>
+        <a href="{{ url_for('inventory.index', category=current_filters.category, supplier=current_filters.supplier, risk=current_filters.risk, search=current_filters.search, page=pagination.total_pages) }}" class="pagination-btn" {% if pagination.page == pagination.total_pages %}disabled{% endif %} aria-label="Last page">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="9 18 15 12 9 6"/>
+            <polyline points="9 18 15 12 9 6"/>
+          </svg>
+        </a>
+      </div>
+    </div>
+    {% endif %}
+
+    {% else %}
+    <div class="empty-state">
+      <svg class="empty-state-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+        <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
+        <polyline points="3.27 6.96 12 12.01 20.73 6.96"/>
+        <line x1="12" y1="22.08" x2="12" y2="12"/>
+      </svg>
+      <h3 class="empty-state-title">No Products Found</h3>
+      <p class="empty-state-text">Try adjusting your filters or import product data to get started.</p>
+      <a href="{{ url_for('import_data.import_index') }}" class="btn btn-primary">Import Products</a>
+    </div>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

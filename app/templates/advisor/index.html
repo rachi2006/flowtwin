@@ -1,0 +1,420 @@
+{% extends "base.html" %}
+
+{% block title %}AI Business Advisor — {{ app_name }}{% endblock %}
+
+{% block page_title %}AI Business Advisor{% endblock %}
+
+{% block content %}
+<div style="display: grid; grid-template-columns: 1fr 400px; gap: var(--space-6);">
+  <!-- Chat Panel -->
+  <section class="card" style="display: flex; flex-direction: column; height: calc(100vh - var(--topbar-height) - var(--space-8));" aria-labelledby="advisorTitle">
+    <header class="card-header">
+      <h2 class="card-title" id="advisorTitle">AI Business Advisor</h2>
+      <div class="card-subtitle">
+        <span class="badge badge-{{ advisor_provider }}">{{ advisor_provider.replace('-', ' ').title() }}</span>
+        Powered by {% if advisor_provider == 'rule-based' %}rule-based engine{% else %}{{ advisor_provider }}{% endif %}
+      </div>
+    </header>
+
+    <div class="card-body" style="flex: 1; display: flex; flex-direction: column; overflow: hidden; padding: 0;">
+      <!-- Chat Messages -->
+      <div id="chatMessages" style="flex: 1; overflow-y: auto; padding: var(--space-6); display: flex; flex-direction: column; gap: var(--space-4);">
+        <!-- Welcome Message -->
+        <div class="message message-assistant">
+          <div class="message-avatar">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="10"/>
+              <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/>
+              <line x1="12" y1="17" x2="12.01" y2="17"/>
+            </svg>
+          </div>
+          <div class="message-content">
+            <div class="message-header">
+              <span class="message-sender">FlowTwin Advisor</span>
+              <span class="message-time">Just now</span>
+            </div>
+            <div class="message-text">
+              <p>Welcome! I'm your AI Business Advisor. I can help you understand simulation results and make better inventory decisions.</p>
+              <p>Try asking me questions like:</p>
+              <ul style="margin: var(--space-2) 0; padding-left: var(--space-4); font-size: var(--font-size-sm);">
+                <li>"What happens if supplier delivery is delayed?"</li>
+                <li>"Which products are most at risk of stockout?"</li>
+                <li>"How does extra safety stock affect costs?"</li>
+                <li>"What are the trade-offs of using a faster supplier?"</li>
+                <li>"Which strategy best matches my objective of maximizing profit?"</li>
+              </ul>
+              <p style="font-size: var(--font-size-xs); color: var(--color-text-muted); margin-top: var(--space-2);">
+                I use the actual simulation results from your baseline scenario. All metrics are calculated, not estimated.
+              </p>
+              {% if advisor_provider == 'openai' %}
+              <p style="font-size: var(--font-size-xs); color: var(--color-text-muted); margin-top: var(--space-2);">
+                Your question and a summary of simulation results are sent to OpenAI to generate answers.
+              </p>
+              {% endif %}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Quick Questions -->
+      <div style="padding: var(--space-4) var(--space-6); border-top: 1px solid var(--color-border-subtle);">
+        <p style="font-size: var(--font-size-xs); color: var(--color-text-muted); margin-bottom: var(--space-3);">Quick Questions</p>
+        <div style="display: flex; flex-wrap: wrap; gap: var(--space-2);">
+          <button class="btn btn-ghost btn-sm quick-question" data-question="What happens if supplier delivery is delayed?">Supplier Delays</button>
+          <button class="btn btn-ghost btn-sm quick-question" data-question="Which products are most at risk of stockout?">At-Risk Products</button>
+          <button class="btn btn-ghost btn-sm quick-question" data-question="How does extra safety stock affect costs?">Safety Stock Impact</button>
+          <button class="btn btn-ghost btn-sm quick-question" data-question="What are the trade-offs of using a faster supplier?">Faster Supplier</button>
+          <button class="btn btn-ghost btn-sm quick-question" data-question="Which strategy best matches my objective of maximizing profit?">Maximize Profit</button>
+          <button class="btn btn-ghost btn-sm quick-question" data-question="Give me a summary of the current simulation results.">Summary</button>
+        </div>
+      </div>
+
+      <!-- Input Area -->
+      <div style="padding: var(--space-4) var(--space-6); border-top: 1px solid var(--color-border-subtle);">
+        <form id="chatForm" style="display: flex; gap: var(--space-3);">
+          <input type="text" id="chatInput" name="question" class="form-input" style="flex: 1;" placeholder="Ask about simulation results, risks, trade-offs..." autocomplete="off">
+          <button type="submit" class="btn btn-primary" id="sendBtn">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="22" y1="2" x2="11" y2="13"/>
+              <polygon points="22 2 15 22 11 13 2 9 22 2"/>
+            </svg>
+          </button>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <!-- Context Panel -->
+  <section class="card" style="position: sticky; top: calc(var(--topbar-height) + var(--space-6)); max-height: calc(100vh - var(--topbar-height) - var(--space-8)); overflow-y: auto;" aria-labelledby="contextTitle">
+    <header class="card-header">
+      <h2 class="card-title" id="contextTitle">Simulation Context</h2>
+      <div class="card-subtitle">Baseline scenario metrics</div>
+    </header>
+    <div class="card-body">
+      <!-- Key Metrics -->
+      <div class="kpi-grid" style="margin-bottom: var(--space-6);">
+        <div class="kpi-card">
+          <div class="kpi-content">
+            <div class="kpi-label">Revenue</div>
+            <div class="kpi-value">{{ baseline_result.total_revenue|currency }}</div>
+          </div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-content">
+            <div class="kpi-label">Gross Profit</div>
+            <div class="kpi-value">{{ baseline_result.gross_profit|currency }}</div>
+          </div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-content">
+            <div class="kpi-label">Fulfillment Rate</div>
+            <div class="kpi-value">{{ (baseline_result.demand_fulfillment_rate * 100)|round(1) }}%</div>
+          </div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-content">
+            <div class="kpi-label">Unmet Demand</div>
+            <div class="kpi-value">{{ baseline_result.unmet_demand_units|number }}</div>
+          </div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-content">
+            <div class="kpi-label">Stockout Days</div>
+            <div class="kpi-value">{{ baseline_result.stockout_days }}</div>
+          </div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-content">
+            <div class="kpi-label">Peak Funding</div>
+            <div class="kpi-value">{{ baseline_result.peak_funding_requirement|currency }}</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Top Risk Products -->
+      <h3 style="font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); color: var(--color-text-secondary); margin-bottom: var(--space-3); text-transform: uppercase; letter-spacing: 0.05em;">Products at Risk</h3>
+      <div class="table-container" style="max-height: 300px;">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>Product</th>
+              <th class="numeric">Unmet</th>
+              <th class="numeric">Stockout Days</th>
+              <th class="numeric">Revenue</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% set at_risk = [] %}
+            {% for pid, presult in baseline_result.product_results.items() %}
+              {% if presult.total_unmet > 0 or presult.stockout_days > 0 %}
+                {% set _ = at_risk.append(presult) %}
+              {% endif %}
+            {% endfor %}
+            {% set at_risk = at_risk|sort(attribute='total_unmet', reverse=true) %}
+            {% for presult in at_risk[:10] %}
+            <tr>
+              <td>
+                <strong>{{ presult.product_id }}</strong>
+                <br><small style="color: var(--color-text-muted);">{{ presult.name }}</small>
+              </td>
+              <td class="numeric" style="color: {{ 'var(--color-error)' if presult.total_unmet > 0 else 'var(--color-text-primary)' }}">{{ presult.total_unmet }}</td>
+              <td class="numeric">{{ presult.stockout_days }}</td>
+              <td class="numeric">{{ presult.total_revenue|currency }}</td>
+            </tr>
+            {% endfor %}
+            {% if at_risk|length == 0 %}
+            <tr><td colspan="4" style="text-align: center; color: var(--color-text-muted); padding: var(--space-6);">No products at risk in baseline simulation</td></tr>
+            {% endif %}
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Assumptions -->
+      <h3 style="font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); color: var(--color-text-secondary); margin: var(--space-6) 0 var(--space-3); text-transform: uppercase; letter-spacing: 0.05em;">Baseline Assumptions</h3>
+      <div style="display: grid; gap: var(--space-2); font-size: var(--font-size-sm);">
+        <div style="display: flex; justify-content: space-between; padding: var(--space-2); background: var(--color-bg-tertiary); border-radius: var(--radius-sm);">
+          <span>Horizon</span>
+          <strong>{{ baseline_result.simulation_horizon }} days</strong>
+        </div>
+        <div style="display: flex; justify-content: space-between; padding: var(--space-2); background: var(--color-bg-tertiary); border-radius: var(--radius-sm);">
+          <span>Demand Mode</span>
+          <strong>{{ baseline_result.assumptions.demand_mode if baseline_result.assumptions else 'fixed' }}</strong>
+        </div>
+        <div style="display: flex; justify-content: space-between; padding: var(--space-2); background: var(--color-bg-tertiary); border-radius: var(--radius-sm);">
+          <span>Methodology</span>
+          <strong>v{{ baseline_result.methodology_version }}</strong>
+        </div>
+      </div>
+
+      <div style="margin-top: var(--space-4); padding: var(--space-3); background: var(--color-info-bg); border-radius: var(--radius-md); border: 1px solid rgba(59, 130, 246, 0.3); font-size: var(--font-size-xs); color: var(--color-info);">
+        <strong>Note:</strong> All responses are based on the baseline simulation results shown above. The advisor does not independently calculate metrics — it explains the computed results.
+      </div>
+    </div>
+  </section>
+</div>
+
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+  const chatForm = document.getElementById('chatForm');
+  const chatInput = document.getElementById('chatInput');
+  const sendBtn = document.getElementById('sendBtn');
+  const chatMessages = document.getElementById('chatMessages');
+  const quickQuestions = document.querySelectorAll('.quick-question');
+
+  // Quick question buttons
+  quickQuestions.forEach(btn => {
+    btn.addEventListener('click', () => {
+      chatInput.value = btn.dataset.question;
+      chatForm.dispatchEvent(new Event('submit'));
+    });
+  });
+
+  // Form submission
+  chatForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+
+    const question = chatInput.value.trim();
+    if (!question) return;
+
+    // Add user message
+    addMessage('user', question);
+    chatInput.value = '';
+    chatInput.disabled = true;
+    sendBtn.disabled = true;
+
+    // Show typing indicator
+    const typingId = showTypingIndicator();
+
+    try {
+      const response = await fetch('{{ url_for("advisor.ask_advisor") }}', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRFToken': document.querySelector('meta[name="csrf-token"]').content,
+        },
+        body: JSON.stringify({ question: question }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || 'Request failed');
+      }
+
+      removeTypingIndicator(typingId);
+      addMessage('assistant', data.response, data.provider);
+    } catch (error) {
+      removeTypingIndicator(typingId);
+      addMessage('assistant', { error: true, message: 'Error: ' + error.message });
+    } finally {
+      chatInput.disabled = false;
+      sendBtn.disabled = false;
+      chatInput.focus();
+    }
+  });
+
+  function addMessage(role, content, provider = 'rule-based') {
+    const div = document.createElement('div');
+    div.className = `message message-${role}`;
+
+    const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+    if (role === 'user') {
+      div.innerHTML = `
+        <div class="message-content" style="margin-left: auto; max-width: 80%; text-align: right;">
+          <div class="message-text" style="background: var(--color-accent-primary); color: var(--color-text-inverse); border-radius: var(--radius-lg) var(--radius-lg) 0 var(--radius-lg);">
+            ${escapeHtml(content)}
+          </div>
+          <div class="message-time" style="margin-top: var(--space-1); font-size: var(--font-size-xs); color: var(--color-text-muted);">${time}</div>
+        </div>
+        <div class="message-avatar" style="background: var(--color-bg-tertiary);">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
+            <circle cx="12" cy="7" r="4"/>
+          </svg>
+        </div>
+      `;
+    } else {
+      let html = '';
+      if (content.error) {
+        html = `<div class="message-text" style="color: var(--color-error);">${escapeHtml(content.message)}</div>`;
+      } else {
+        html = `
+          <div class="message-text">${formatResponse(content)}</div>
+          <div style="margin-top: var(--space-2); font-size: var(--font-size-xs); color: var(--color-text-muted);">
+            Provider: ${escapeHtml(provider)} • ${time}
+          </div>
+        `;
+      }
+
+      div.innerHTML = `
+        <div class="message-avatar" style="background: linear-gradient(135deg, var(--color-accent-primary), var(--color-accent-tertiary));">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2">
+            <circle cx="12" cy="12" r="10"/>
+            <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/>
+            <line x1="12" y1="17" x2="12.01" y2="17"/>
+          </svg>
+        </div>
+        <div class="message-content" style="max-width: 80%;">
+          <div class="message-header">
+            <span class="message-sender">FlowTwin Advisor</span>
+          </div>
+          ${html}
+        </div>
+      `;
+    }
+
+    chatMessages.appendChild(div);
+    scrollToBottom();
+  }
+
+  function formatResponse(response) {
+    if (!response || typeof response !== 'object') {
+      return '<p>' + escapeHtml(String(response)) + '</p>';
+    }
+
+    const sections = [
+      { key: 'situation', label: 'Situation', icon: '📍' },
+      { key: 'supporting_metrics', label: 'Supporting Metrics', icon: '📊' },
+      { key: 'comparison', label: 'Comparison', icon: '⚖️' },
+      { key: 'recommendation', label: 'Recommendation', icon: '💡' },
+      { key: 'tradeoffs_risks', label: 'Trade-offs & Risks', icon: '⚠️' },
+      { key: 'assumptions', label: 'Assumptions', icon: '📋' },
+      { key: 'next_action', label: 'Suggested Next Action', icon: '🎯' },
+    ];
+
+    let html = '';
+    sections.forEach(section => {
+      const value = response[section.key];
+      if (value) {
+        html += `<div style="margin-bottom: var(--space-3);">`;
+        html += `<h4 style="font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); color: var(--color-accent-primary); margin-bottom: var(--space-1); display: flex; align-items: center; gap: var(--space-2);">${section.icon} ${section.label}</h4>`;
+
+        if (typeof value === 'object' && value !== null) {
+          html += '<div style="font-size: var(--font-size-sm); color: var(--color-text-secondary); line-height: 1.6;">';
+          if (Array.isArray(value)) {
+            html += '<ul style="padding-left: var(--space-4);">';
+            value.forEach(v => html += '<li>' + escapeHtml(String(v)) + '</li>');
+            html += '</ul>';
+          } else {
+            Object.entries(value).forEach(([k, v]) => {
+              html += '<div><strong>' + escapeHtml(k.replace(/_/g, ' ')) + ':</strong> ' + escapeHtml(String(v)) + '</div>';
+            });
+          }
+          html += '</div>';
+        } else {
+          html += '<div style="font-size: var(--font-size-sm); color: var(--color-text-secondary); line-height: 1.6;">' + escapeHtml(String(value)) + '</div>';
+        }
+
+        html += '</div>';
+      }
+    });
+
+    return html || '<p style="font-size: var(--font-size-sm); color: var(--color-text-secondary);">' + escapeHtml(JSON.stringify(response)) + '</p>';
+  }
+
+  function escapeHtml(text) {
+    const div = document.createElement('div');
+    div.textContent = text;
+    return div.innerHTML;
+  }
+
+  function showTypingIndicator() {
+    const id = 'typing-' + Date.now();
+    const div = document.createElement('div');
+    div.id = id;
+    div.className = 'message message-assistant';
+    div.innerHTML = `
+      <div class="message-avatar" style="background: linear-gradient(135deg, var(--color-accent-primary), var(--color-accent-tertiary));">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2">
+          <circle cx="12" cy="12" r="10"/>
+          <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/>
+          <line x1="12" y1="17" x2="12.01" y2="17"/>
+        </svg>
+      </div>
+      <div class="message-content">
+        <div class="message-text" style="display: flex; gap: 4px; align-items: center;">
+          <span class="typing-dot"></span>
+          <span class="typing-dot"></span>
+          <span class="typing-dot"></span>
+        </div>
+      </div>
+    `;
+    chatMessages.appendChild(div);
+    scrollToBottom();
+    return id;
+  }
+
+  function removeTypingIndicator(id) {
+    const el = document.getElementById(id);
+    if (el) el.remove();
+  }
+
+  function scrollToBottom() {
+    chatMessages.scrollTop = chatMessages.scrollHeight;
+  }
+
+  // Add typing dot styles
+  const style = document.createElement('style');
+  style.textContent = `
+    .typing-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--color-text-muted);
+      animation: typing 1.4s infinite ease-in-out;
+    }
+    .typing-dot:nth-child(2) { animation-delay: 0.2s; }
+    .typing-dot:nth-child(3) { animation-delay: 0.4s; }
+    @keyframes typing {
+      0%, 60%, 100% { transform: translateY(0); opacity: 0.4; }
+      30% { transform: translateY(-6px); opacity: 1; }
+    }
+  `;
+  document.head.appendChild(style);
+});
+</script>
+{% endblock %}

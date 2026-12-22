@@ -1,0 +1,357 @@
+{% extends "base.html" %}
+
+{% block title %}{{ product.name }} — {{ app_name }}{% endblock %}
+
+{% block page_title %}{{ product.name }}{% endblock %}
+
+{% block content %}
+<div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: var(--space-6); flex-wrap: wrap; gap: var(--space-4);">
+  <div>
+    <nav aria-label="Breadcrumb" style="margin-bottom: var(--space-2); font-size: var(--font-size-sm); color: var(--color-text-muted);">
+      <a href="{{ url_for('inventory.index') }}" style="color: inherit;">Inventory</a>
+      <span aria-hidden="true"> / </span>
+      <span>{{ product.product_id }}</span>
+    </nav>
+    <h1 style="font-size: var(--font-size-2xl); font-weight: var(--font-weight-bold);">{{ product.name }}</h1>
+    <p style="color: var(--color-text-secondary);">{{ product.category }} • {{ product.supplier_name }} • {{ product.unit_of_measure }}</p>
+  </div>
+  <div style="display: flex; gap: var(--space-2);">
+    <a href="{{ url_for('inventory.index') }}" class="btn btn-secondary">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <line x1="19" y1="12" x2="5" y2="12"/>
+        <polyline points="12 19 5 12 12 5"/>
+      </svg>
+      Back to Inventory
+    </a>
+  </div>
+</div>
+
+<!-- Product KPIs -->
+<div class="kpi-grid" style="margin-bottom: var(--space-6);">
+  <article class="kpi-card">
+    <div class="kpi-icon units">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
+      </svg>
+    </div>
+    <div class="kpi-content">
+      <div class="kpi-label">Current Stock</div>
+      <div class="kpi-value">{{ product.current_stock|number }} {{ product.unit_of_measure }}</div>
+    </div>
+  </article>
+
+  <article class="kpi-card">
+    <div class="kpi-icon value">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <line x1="12" y1="1" x2="12" y2="23"/>
+        <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>
+      </svg>
+    </div>
+    <div class="kpi-content">
+      <div class="kpi-label">Inventory Value</div>
+      <div class="kpi-value">{{ product.inventory_value|currency }}</div>
+    </div>
+  </article>
+
+  <article class="kpi-card">
+    <div class="kpi-icon" style="background: linear-gradient(135deg, #3b82f6, #2563eb);">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2">
+        <circle cx="12" cy="12" r="10"/>
+        <polyline points="12 6 12 12 16 14"/>
+      </svg>
+    </div>
+    <div class="kpi-content">
+      <div class="kpi-label">Avg Daily Demand</div>
+      <div class="kpi-value">{{ "%.2f"|format(product.avg_daily_demand) }} {{ product.unit_of_measure }}/day</div>
+    </div>
+  </article>
+
+  <article class="kpi-card">
+    <div class="kpi-icon {% if product.risk_status in ['critical', 'out_of_stock'] %}error{% elif product.risk_status == 'low' %}warning{% else %}profit{% endif %}">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2">
+        <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+        <line x1="12" y1="9" x2="12" y2="13"/>
+        <line x1="12" y1="17" x2="12.01" y2="17"/>
+      </svg>
+    </div>
+    <div class="kpi-content">
+      <div class="kpi-label">Stock Coverage</div>
+      <div class="kpi-value">{% if product.stock_coverage_days %}{{ "%.1f"|format(product.stock_coverage_days) }} days{% else %}∞{% endif %}</div>
+      <div class="kpi-change {% if product.risk_status in ['critical', 'out_of_stock'] %}negative{% elif product.risk_status == 'low' %}warning{% else %}positive{% endif %}">
+        <span class="badge badge-{{ product.risk_status }}">{{ product.risk_status.replace('_', ' ').title() }}</span>
+      </div>
+    </div>
+  </article>
+
+  <article class="kpi-card">
+    <div class="kpi-icon" style="background: linear-gradient(135deg, #f59e0b, #d97706);">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+        <polyline points="17 8 12 3 7 8"/>
+        <line x1="12" y1="3" x2="12" y2="15"/>
+      </svg>
+    </div>
+    <div class="kpi-content">
+      <div class="kpi-label">Reorder Point</div>
+      <div class="kpi-value">{{ product.calculated_reorder_point|number }}</div>
+      <div class="kpi-change neutral">Safety: {{ product.safety_stock }}</div>
+    </div>
+  </article>
+
+  <article class="kpi-card">
+    <div class="kpi-icon" style="background: linear-gradient(135deg, #8b5cf6, #7c3aed);">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2">
+        <line x1="12" y1="5" x2="12" y2="19"/>
+        <line x1="5" y1="12" x2="19" y2="12"/>
+      </svg>
+    </div>
+    <div class="kpi-content">
+      <div class="kpi-label">Suggested Reorder Qty</div>
+      <div class="kpi-value">{{ product.suggested_reorder_qty|number }}</div>
+      <div class="kpi-change neutral">Incoming: {{ product.incoming_qty|number }}</div>
+    </div>
+  </article>
+</div>
+
+<!-- Detail Tabs -->
+<div class="card">
+  <div class="tabs" role="tablist">
+    <button class="tab-btn active" role="tab" aria-selected="true" data-tab="overview">Overview</button>
+    <button class="tab-btn" role="tab" aria-selected="false" data-tab="sales">Sales History</button>
+    <button class="tab-btn" role="tab" aria-selected="false" data-tab="orders">Purchase Orders</button>
+  </div>
+
+  <!-- Overview Tab -->
+  <div class="tab-panel active" role="tabpanel" id="overview" aria-labelledby="overview-tab">
+    <div class="card-body">
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: var(--space-6);">
+        <div>
+          <h3 style="font-size: var(--font-size-lg); font-weight: var(--font-weight-semibold); margin-bottom: var(--space-4);">Pricing & Margins</h3>
+          <div style="display: grid; gap: var(--space-3);">
+            <div style="display: flex; justify-content: space-between; padding: var(--space-3); background: var(--color-bg-tertiary); border-radius: var(--radius-md);">
+              <span>Unit Purchase Cost</span>
+              <strong>{{ product.unit_purchase_cost|currency }}</strong>
+            </div>
+            <div style="display: flex; justify-content: space-between; padding: var(--space-3); background: var(--color-bg-tertiary); border-radius: var(--radius-md);">
+              <span>Selling Price</span>
+              <strong>{{ product.selling_price|currency }}</strong>
+            </div>
+            <div style="display: flex; justify-content: space-between; padding: var(--space-3); background: var(--color-bg-tertiary); border-radius: var(--radius-md);">
+              <span>Gross Margin per Unit</span>
+              <strong style="color: var(--color-success);">{{ (product.selling_price - product.unit_purchase_cost)|currency }}</strong>
+            </div>
+            <div style="display: flex; justify-content: space-between; padding: var(--space-3); background: var(--color-bg-tertiary); border-radius: var(--radius-md);">
+              <span>Margin Percentage</span>
+              <strong>{% if product.selling_price > 0 %}{{ ((product.selling_price - product.unit_purchase_cost) / product.selling_price * 100)|round(1) }}%{% else %}N/A{% endif %}</strong>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <h3 style="font-size: var(--font-size-lg); font-weight: var(--font-weight-semibold); margin-bottom: var(--space-4);">Reorder Policy</h3>
+          <div style="display: grid; gap: var(--space-3);">
+            <div style="display: flex; justify-content: space-between; padding: var(--space-3); background: var(--color-bg-tertiary); border-radius: var(--radius-md);">
+              <span>Current Reorder Point</span>
+              <strong>{{ product.reorder_point|number }}</strong>
+            </div>
+            <div style="display: flex; justify-content: space-between; padding: var(--space-3); background: var(--color-bg-tertiary); border-radius: var(--radius-md);">
+              <span>Calculated Reorder Point</span>
+              <strong>{{ product.calculated_reorder_point|number }}</strong>
+            </div>
+            <div style="display: flex; justify-content: space-between; padding: var(--space-3); background: var(--color-bg-tertiary); border-radius: var(--radius-md);">
+              <span>Safety Stock</span>
+              <strong>{{ product.safety_stock|number }}</strong>
+            </div>
+            <div style="display: flex; justify-content: space-between; padding: var(--space-3); background: var(--color-bg-tertiary); border-radius: var(--radius-md);">
+              <span>Supplier Lead Time</span>
+              <strong>{{ product.supplier_lead_time }} days</strong>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <h3 style="font-size: var(--font-size-lg); font-weight: var(--font-weight-semibold); margin-bottom: var(--space-4);">Supplier</h3>
+          <div style="display: grid; gap: var(--space-3);">
+            <div style="display: flex; justify-content: space-between; padding: var(--space-3); background: var(--color-bg-tertiary); border-radius: var(--radius-md);">
+              <span>Name</span>
+              <strong>{{ product.supplier_name }}</strong>
+            </div>
+            <div style="display: flex; justify-content: space-between; padding: var(--space-3); background: var(--color-bg-tertiary); border-radius: var(--radius-md);">
+              <span>Lead Time</span>
+              <strong>{{ product.supplier_lead_time }} days</strong>
+            </div>
+            <div style="display: flex; justify-content: space-between; padding: var(--space-3); background: var(--color-bg-tertiary); border-radius: var(--radius-md);">
+              <span>Incoming Orders</span>
+              <strong>{{ product.incoming_qty|number }} {{ product.unit_of_measure }}</strong>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Sales History Tab -->
+  <div class="tab-panel" role="tabpanel" id="sales" aria-labelledby="sales-tab">
+    <div class="card-body">
+      <div class="chart-container" style="height: 300px; margin-bottom: var(--space-6);">
+        <canvas id="salesChart"></canvas>
+      </div>
+
+      <h3 style="font-size: var(--font-size-lg); font-weight: var(--font-weight-semibold); margin-bottom: var(--space-4);">Recent Sales Records</h3>
+      <div class="table-container">
+        <table class="table" data-sortable>
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th class="numeric" data-type="numeric">Units Sold</th>
+              <th class="numeric" data-type="numeric">Unit Price</th>
+              <th class="numeric" data-type="numeric">Revenue</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% set recent_sales = sales_chart %}
+            {% if recent_sales and recent_sales.labels %}
+              {% for i in range(recent_sales.labels|length) %}
+              <tr>
+                <td>{{ recent_sales.labels[i] }}</td>
+                <td class="numeric">{{ recent_sales.units[i]|number }}</td>
+                <td class="numeric">{{ product.selling_price|currency }}</td>
+                <td class="numeric">{{ recent_sales.revenue[i]|currency }}</td>
+              </tr>
+              {% endfor %}
+            {% else %}
+              <tr><td colspan="4" style="text-align: center; color: var(--color-text-muted); padding: var(--space-8);">No sales data available</td></tr>
+            {% endif %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- Purchase Orders Tab -->
+  <div class="tab-panel" role="tabpanel" id="orders" aria-labelledby="orders-tab">
+    <div class="card-body">
+      {% if pending_pos %}
+      <div class="table-container">
+        <table class="table" data-sortable>
+          <thead>
+            <tr>
+              <th>Order ID</th>
+              <th>Expected Date</th>
+              <th class="numeric" data-type="numeric">Qty Ordered</th>
+              <th class="numeric" data-type="numeric">Unit Cost</th>
+              <th class="numeric" data-type="numeric">Total Value</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for po in pending_pos %}
+            {% for item in po['items'] %}
+            {% if item.product_id == product.product_id %}
+            <tr>
+              <td><code>{{ po.order_id }}</code></td>
+              <td>{{ po.expected_date.strftime('%b %d, %Y') if po.expected_date else 'TBD' }}</td>
+              <td class="numeric">{{ item.quantity|number }}</td>
+              <td class="numeric">{{ item.unit_cost|currency }}</td>
+              <td class="numeric">{{ (item.quantity * item.unit_cost)|currency }}</td>
+              <td><span class="badge badge-{{ po.status }}">{{ po.status.replace('_', ' ').title() }}</span></td>
+            </tr>
+            {% endif %}
+            {% endfor %}
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="empty-state">
+        <svg class="empty-state-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+          <polyline points="17 8 12 3 7 8"/>
+          <line x1="12" y1="3" x2="12" y2="15"/>
+        </svg>
+        <h3 class="empty-state-title">No Pending Orders</h3>
+        <p class="empty-state-text">No purchase orders for this product at the moment.</p>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+  // Tab switching
+  document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.addEventListener('click', function() {
+      const tab = this.dataset.tab;
+      document.querySelectorAll('.tab-btn').forEach(b => {
+        b.classList.remove('active');
+        b.setAttribute('aria-selected', 'false');
+      });
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+
+      this.classList.add('active');
+      this.setAttribute('aria-selected', 'true');
+      document.getElementById(tab).classList.add('active');
+    });
+  });
+
+  // Sales Chart
+  const salesData = {{ sales_chart|tojson }};
+  if (salesData.labels && salesData.labels.length > 0) {
+    FlowTwin.createChart('salesChart', {
+      type: 'bar',
+      data: {
+        labels: salesData.labels,
+        datasets: [
+          {
+            label: 'Units Sold',
+            data: salesData.units,
+            backgroundColor: 'rgba(6, 214, 160, 0.7)',
+            borderColor: '#06d6a0',
+            borderWidth: 1,
+            borderRadius: 4,
+            yAxisID: 'y',
+          },
+          {
+            label: 'Revenue (₹)',
+            data: salesData.revenue,
+            type: 'line',
+            borderColor: '#3b82f6',
+            backgroundColor: 'rgba(59, 130, 246, 0.1)',
+            fill: true,
+            tension: 0.3,
+            pointRadius: 0,
+            pointHoverRadius: 4,
+            yAxisID: 'y1',
+          }
+        ]
+      },
+      options: {
+        scales: {
+          y: {
+            type: 'linear',
+            position: 'left',
+            beginAtZero: true,
+            title: { display: true, text: 'Units', color: '#64748b', font: { size: 11 } },
+            grid: { color: '#233044' },
+            ticks: { color: '#64748b' },
+          },
+          y1: {
+            type: 'linear',
+            position: 'right',
+            beginAtZero: true,
+            title: { display: true, text: 'Revenue (₹)', color: '#64748b', font: { size: 11 } },
+            grid: { drawOnChartArea: false },
+            ticks: { color: '#64748b', callback: v => '₹' + v.toLocaleString() },
+          },
+          x: { grid: { color: '#233044' }, ticks: { color: '#64748b' } },
+        }
+      }
+    });
+  }
+});
+</script>
+{% endblock %}

@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    <title>{% block title %}{{ app_name }} — {{ app_tagline }}{% endblock %}</title>
+    <meta name="description" content="{{ app_tagline }} — AI-Powered Digital Twin for Small Businesses">
+
+    <!-- Preconnect for performance -->
+    <link rel="preconnect" href="https://cdn.jsdelivr.net">
+
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+
+    <!-- Inter font -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+    <!-- Main CSS -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
+
+    {% block extra_head %}{% endblock %}
+</head>
+<body class="{% if request.endpoint == 'main.index' %}public-landing-shell{% endif %}">
+    <a class="skip-link" href="#mainContent">Skip to main content</a>
+    <div class="app-layout">
+        {% if request.endpoint != 'main.index' %}
+        <!-- Sidebar -->
+        <aside class="sidebar" id="sidebar">
+            <div class="sidebar-header">
+                <a href="{{ url_for('dashboard.index') }}" class="app-brand">
+                    <svg class="brand-icon" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+                        <rect width="32" height="32" rx="8" fill="currentColor"/>
+                        <path d="M8 16L14 22L24 10" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                    <span class="brand-text">{{ app_name }}</span>
+                </a>
+                <span class="brand-tagline">{{ app_tagline }}</span>
+            </div>
+
+            <nav class="sidebar-nav" aria-label="Main navigation">
+                <ul class="nav-list">
+                    <li class="nav-item">
+                        <a href="{{ url_for('dashboard.index') }}" class="nav-link {% if request.endpoint and request.endpoint.startswith('dashboard') %}active{% endif %}" {% if request.endpoint and request.endpoint.startswith('dashboard') %}aria-current="page"{% endif %}>
+                            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <rect x="3" y="3" width="7" height="7" rx="1"/>
+                                <rect x="14" y="3" width="7" height="7" rx="1"/>
+                                <rect x="3" y="14" width="7" height="7" rx="1"/>
+                                <rect x="14" y="14" width="7" height="7" rx="1"/>
+                            </svg>
+                            <span>Dashboard</span>
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a href="{{ url_for('inventory.index') }}" class="nav-link {% if request.endpoint and request.endpoint.startswith('inventory') %}active{% endif %}" {% if request.endpoint and request.endpoint.startswith('inventory') %}aria-current="page"{% endif %}>
+                            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
+                                <polyline points="3.27 6.96 12 12.01 20.73 6.96"/>
+                                <line x1="12" y1="22.08" x2="12" y2="12"/>
+                            </svg>
+                            <span>Inventory</span>
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a href="{{ url_for('import_data.import_index') }}" class="nav-link {% if request.endpoint and request.endpoint.startswith('import_data') %}active{% endif %}" {% if request.endpoint and request.endpoint.startswith('import_data') %}aria-current="page"{% endif %}>
+                            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                                <polyline points="17 8 12 3 7 8"/>
+                                <line x1="12" y1="3" x2="12" y2="15"/>
+                            </svg>
+                            <span>Data Import</span>
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a href="{{ url_for('simulation.index') }}" class="nav-link {% if request.endpoint and request.endpoint.startswith('simulation') %}active{% endif %}" {% if request.endpoint and request.endpoint.startswith('simulation') %}aria-current="page"{% endif %}>
+                            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <rect x="2" y="3" width="20" height="14" rx="2"/>
+                                <path d="M8 17h8"/>
+                                <path d="M12 11v6"/>
+                            </svg>
+                            <span>Simulation Lab</span>
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a href="{{ url_for('scenarios.index') }}" class="nav-link {% if request.endpoint and request.endpoint.startswith('scenarios') %}active{% endif %}" {% if request.endpoint and request.endpoint.startswith('scenarios') %}aria-current="page"{% endif %}>
+                            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <rect x="3" y="3" width="18" height="18" rx="2"/>
+                                <path d="M9 9h6v6H9z"/>
+                                <path d="M15 15h3v3h-3z"/>
+                            </svg>
+                            <span>Scenarios</span>
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a href="{{ url_for('advisor.index') }}" class="nav-link {% if request.endpoint and request.endpoint.startswith('advisor') %}active{% endif %}" {% if request.endpoint and request.endpoint.startswith('advisor') %}aria-current="page"{% endif %}>
+                            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <circle cx="12" cy="12" r="10"/>
+                                <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/>
+                                <line x1="12" y1="17" x2="12.01" y2="17"/>
+                            </svg>
+                            <span>AI Advisor</span>
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a href="{{ url_for('reports.index') }}" class="nav-link {% if request.endpoint and request.endpoint.startswith('reports') %}active{% endif %}" {% if request.endpoint and request.endpoint.startswith('reports') %}aria-current="page"{% endif %}>
+                            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                                <polyline points="14 2 14 8 20 8"/>
+                                <line x1="16" y1="13" x2="8" y2="13"/>
+                                <line x1="16" y1="17" x2="8" y2="17"/>
+                                <polyline points="10 9 9 9 8 9"/>
+                            </svg>
+                            <span>Reports</span>
+                        </a>
+                    </li>
+                </ul>
+            </nav>
+
+            <div class="sidebar-footer">
+                {% if current_user.is_authenticated %}
+                <div class="user-info">
+                    <div class="user-avatar">{{ current_user.name[0].upper() }}</div>
+                    <div class="user-details">
+                        <span class="user-name">{{ current_user.name }}</span>
+                        <span class="user-email">{{ current_user.email }}</span>
+                    </div>
+                </div>
+                <a href="{{ url_for('auth.logout') }}" class="btn btn-ghost btn-sm btn-full">Sign Out</a>
+                {% else %}
+                <a href="{{ url_for('auth.login') }}" class="btn btn-primary btn-full">Sign In</a>
+                <a href="{{ url_for('auth.register') }}" class="btn btn-ghost btn-full">Get Started</a>
+                {% endif %}
+            </div>
+        </aside>
+
+        <!-- Mobile sidebar overlay -->
+        <div class="sidebar-overlay" id="sidebarOverlay" aria-hidden="true"></div>
+        {% endif %}
+
+        <!-- Main content -->
+        <main class="main-content{% if request.endpoint == 'main.index' %} public-main-content{% endif %}" id="mainContent">
+            {% if request.endpoint != 'main.index' %}
+            <!-- Top bar -->
+            <header class="topbar">
+                <button class="sidebar-toggle" id="sidebarToggle" aria-label="Toggle navigation" aria-controls="sidebar" aria-expanded="false">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <line x1="3" y1="12" x2="21" y2="12"/>
+                        <line x1="3" y1="6" x2="21" y2="6"/>
+                        <line x1="3" y1="18" x2="21" y2="18"/>
+                    </svg>
+                </button>
+
+                <div class="topbar-center">
+                    <h1 class="page-title">{% block page_title %}{% endblock %}</h1>
+                </div>
+
+                <div class="topbar-actions">
+                    {% if current_user.is_authenticated %}
+                    <span class="demo-badge {% if demo_mode %}demo-mode{% endif %}">
+                        {% if demo_mode %}Demo Mode{% else %}Live Data{% endif %}
+                    </span>
+                    {% endif %}
+                </div>
+            </header>
+            {% endif %}
+
+            <!-- Flash messages -->
+            <div class="flash-container" id="flashContainer">
+                {% with messages = get_flashed_messages(with_categories=true) %}
+                    {% if messages %}
+                        {% for category, message in messages %}
+                            <div class="flash flash-{{ category }}" role="alert">
+                                <span class="flash-message">{{ message }}</span>
+                                <button class="flash-close" aria-label="Dismiss">&times;</button>
+                            </div>
+                        {% endfor %}
+                    {% endif %}
+                {% endwith %}
+            </div>
+
+            <!-- Page content -->
+            <div class="page-content{% if request.endpoint == 'main.index' %} public-page-content{% endif %}">
+                {% block content %}{% endblock %}
+            </div>
+        </main>
+    </div>
+
+    <!-- Main JS -->
+    <script src="{{ url_for('static', filename='js/main.js') }}"></script>
+    {% block extra_scripts %}{% endblock %}
+</body>
+</html>

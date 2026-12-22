@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+
+{% block title %}Server Error — {{ app_name }}{% endblock %}
+
+{% block page_title %}500 — Server Error{% endblock %}
+
+{% block content %}
+<div class="empty-state" style="min-height: 60vh;">
+  <svg class="empty-state-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+    <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+    <line x1="12" y1="9" x2="12" y2="13"/>
+    <line x1="12" y1="17" x2="12.01" y2="17"/>
+  </svg>
+  <h2 class="empty-state-title">Server Error</h2>
+  <p class="empty-state-text">Something went wrong on our end. Please try again later.</p>
+  <a href="{{ url_for('dashboard.index') }}" class="btn btn-primary">Try Again</a>
+</div>
+{% endblock %}

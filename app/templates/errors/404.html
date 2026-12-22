@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+
+{% block title %}Page Not Found — {{ app_name }}{% endblock %}
+
+{% block page_title %}404 — Not Found{% endblock %}
+
+{% block content %}
+<div class="empty-state" style="min-height: 60vh;">
+  <svg class="empty-state-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+    <circle cx="12" cy="12" r="10"/>
+    <line x1="15" y1="9" x2="9" y2="15"/>
+    <line x1="9" y1="9" x2="15" y2="15"/>
+  </svg>
+  <h2 class="empty-state-title">Page Not Found</h2>
+  <p class="empty-state-text">The page you're looking for doesn't exist or has been moved.</p>
+  <a href="{{ url_for('dashboard.index') }}" class="btn btn-primary">Go to Dashboard</a>
+</div>
+{% endblock %}

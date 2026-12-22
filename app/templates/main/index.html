@@ -1,0 +1,177 @@
+{% extends "base.html" %}
+
+{% block title %}{{ app_name }} — {{ app_tagline }}{% endblock %}
+{% block page_title %}{% endblock %}
+
+{% block content %}
+<div class="public-landing">
+  <header class="landing-nav">
+    <a href="{{ url_for('main.index') }}" class="landing-brand" aria-label="{{ app_name }} home">
+      <svg class="landing-brand-icon" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+        <rect width="32" height="32" rx="8" fill="currentColor"/>
+        <path d="M8 16L14 22L24 10" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <span>{{ app_name }}</span>
+    </a>
+    <nav class="landing-nav-links" aria-label="Page navigation">
+      <a href="#how-it-works">How it works</a>
+      <a href="#benefits">What you can do</a>
+      <a href="{{ url_for('auth.login') }}" class="btn btn-secondary landing-nav-signin">Sign in</a>
+      <a href="{{ url_for('auth.register') }}" class="btn btn-primary">Create account</a>
+    </nav>
+  </header>
+
+  <div class="landing-content">
+    <section class="landing-hero">
+      <div class="landing-hero-copy">
+        <span class="landing-eyebrow">A clearer way to plan your stock</span>
+        <h1>Make your next business decision with confidence.</h1>
+        <p class="landing-lead">
+          See how changes in demand, supplier timing, and costs could affect your stock and profit
+          before you act.
+        </p>
+        <div class="landing-hero-actions">
+          {% if demo_mode %}
+          <form method="POST" action="{{ url_for('auth.demo_login') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="btn btn-primary btn-lg">Explore the sample store</button>
+          </form>
+          <a href="{{ url_for('auth.register') }}" class="btn btn-secondary btn-lg">Create a free account</a>
+          {% else %}
+          <a href="{{ url_for('auth.register') }}" class="btn btn-primary btn-lg">Create a free account</a>
+          <a href="{{ url_for('auth.login') }}" class="btn btn-secondary btn-lg">Sign in</a>
+          {% endif %}
+        </div>
+        <p class="landing-reassurance">
+          {% if demo_mode %}
+          No sign-up needed to explore. Sample mode is temporary and won’t change real stock or orders.
+          {% else %}
+          Set up your workspace to start exploring your business decisions.
+          {% endif %}
+        </p>
+      </div>
+
+      <aside class="landing-scenario-card" aria-label="Example business scenario">
+        <div class="landing-scenario-top">
+          <div>
+            <span class="landing-card-kicker">A WHAT-IF EXAMPLE</span>
+            <h2>Festival week demand</h2>
+          </div>
+          <span class="landing-example-tag">Example</span>
+        </div>
+        <div class="landing-assumptions">
+          <div class="landing-assumption">
+            <span class="landing-assumption-icon" aria-hidden="true">↗</span>
+            <span><strong>Customer demand</strong><small>What if it rises by 20%?</small></span>
+          </div>
+          <div class="landing-assumption">
+            <span class="landing-assumption-icon" aria-hidden="true">◷</span>
+            <span><strong>Supplier delivery</strong><small>What if it arrives 3 days late?</small></span>
+          </div>
+        </div>
+        <div class="landing-outcomes">
+          <span class="landing-card-kicker">Then compare the possible impact</span>
+          <div class="landing-outcome-grid">
+            <div><span>Profit</span><strong>See the change</strong></div>
+            <div><span>Stock risk</span><strong>Spot shortages</strong></div>
+            <div><span>Cash needed</span><strong>Plan ahead</strong></div>
+          </div>
+        </div>
+        <div class="landing-mini-chart">
+          <div class="landing-chart-heading">
+            <span>Illustrative sales trend</span>
+            <span>Example only</span>
+          </div>
+          <svg viewBox="0 0 360 92" role="img" aria-label="Illustrative sales trend rising and falling over time">
+            <defs>
+              <linearGradient id="landingTrendFill" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#29a66a" stop-opacity="0.22"/>
+                <stop offset="100%" stop-color="#29a66a" stop-opacity="0"/>
+              </linearGradient>
+            </defs>
+            <path d="M1 22H359M1 52H359M1 82H359" stroke="#e5eae6" stroke-dasharray="3 5"/>
+            <path d="M4 70L48 54L92 62L136 36L180 47L224 25L268 39L312 15L356 24V91H4Z" fill="url(#landingTrendFill)"/>
+            <path d="M4 70L48 54L92 62L136 36L180 47L224 25L268 39L312 15L356 24" fill="none" stroke="#16744a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <p class="landing-scenario-note">Explore several changes together. Nothing is applied to your real business.</p>
+      </aside>
+    </section>
+
+    <section class="landing-at-glance" aria-label="Business information FlowTwin brings together">
+      <p class="landing-glance-heading">The details behind a better decision</p>
+      <div class="landing-glance-grid">
+        <div><span class="landing-glance-dot"></span><span><strong>Stock levels</strong><small>See what may need a reorder</small></span></div>
+        <div><span class="landing-glance-dot"></span><span><strong>Sales &amp; profit</strong><small>Understand business performance</small></span></div>
+        <div><span class="landing-glance-dot"></span><span><strong>Incoming orders</strong><small>Keep delivery timing in view</small></span></div>
+        <div><span class="landing-glance-dot"></span><span><strong>What-if scenarios</strong><small>Compare possible outcomes</small></span></div>
+      </div>
+    </section>
+
+    <section class="landing-benefits" id="benefits" aria-labelledby="benefits-title">
+      <div class="landing-section-heading">
+        <span class="landing-eyebrow">Made for everyday decisions</span>
+        <h2 id="benefits-title">Understand the impact—not just the numbers.</h2>
+        <p>Get a clear view of what needs attention and what might happen next.</p>
+      </div>
+      <div class="landing-benefit-grid">
+        <article class="landing-benefit-card">
+          <span class="landing-benefit-number">01</span>
+          <h3>Know what needs attention</h3>
+          <p>Spot products that may run low, review incoming purchase orders, and see where stock needs attention.</p>
+        </article>
+        <article class="landing-benefit-card">
+          <span class="landing-benefit-number">02</span>
+          <h3>Test changes before you make them</h3>
+          <p>Explore demand, delivery delays, prices, and stock buffers—one change or several at once.</p>
+        </article>
+        <article class="landing-benefit-card">
+          <span class="landing-benefit-number">03</span>
+          <h3>Compare the trade-offs clearly</h3>
+          <p>Understand possible effects on profit, stock availability, and cash in simple, useful terms.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="landing-how" id="how-it-works" aria-labelledby="how-title">
+      <div class="landing-how-copy">
+        <span class="landing-eyebrow">Get started in three steps</span>
+        <h2 id="how-title">From your data to a clearer decision.</h2>
+        <p>Sample data is available in demo mode. You can also preview a file using one of the provided templates.</p>
+      </div>
+      <ol class="landing-steps">
+        <li><span>1</span><div><strong>Start with a store</strong><p>Explore sample data or create your workspace.</p></div></li>
+        <li><span>2</span><div><strong>Choose what might change</strong><p>Adjust demand, supplier timing, costs, or stock levels.</p></div></li>
+        <li><span>3</span><div><strong>Review before you act</strong><p>Compare the possible outcomes. Your real stock stays untouched.</p></div></li>
+      </ol>
+    </section>
+
+    <section class="landing-final-cta">
+      <div>
+        <h2>Ready to see what could happen?</h2>
+        <p>Try a sample business or set up your own workspace.</p>
+      </div>
+      <div class="landing-final-actions">
+        {% if demo_mode %}
+        <form method="POST" action="{{ url_for('auth.demo_login') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="btn btn-secondary btn-lg">Explore the sample store</button>
+        </form>
+        {% endif %}
+        <a href="{{ url_for('auth.register') }}" class="btn btn-primary btn-lg">Get started</a>
+      </div>
+    </section>
+  </div>
+
+  <footer class="landing-footer">
+    <a href="{{ url_for('main.index') }}" class="landing-brand">
+      <svg class="landing-brand-icon" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+        <rect width="32" height="32" rx="8" fill="currentColor"/>
+        <path d="M8 16L14 22L24 10" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <span>{{ app_name }}</span>
+    </a>
+    <span>{{ app_tagline }}.</span>
+  </footer>
+</div>
+{% endblock %}

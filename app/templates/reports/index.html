@@ -1,0 +1,250 @@
+{% extends "base.html" %}
+
+{% block title %}Reports & Exports — {{ app_name }}{% endblock %}
+
+{% block page_title %}Reports & Exports{% endblock %}
+
+{% block content %}
+<section class="page-intro" aria-labelledby="reportsIntroTitle">
+  <span class="eyebrow">KEEP A COPY OR SHARE A SUMMARY</span>
+  <h2 id="reportsIntroTitle">Take your business numbers with you</h2>
+  <p>Download inventory or scenario results as CSV, or open a printable report to save as PDF.</p>
+</section>
+
+<!-- Export Buttons -->
+<section class="card" style="margin-bottom: var(--space-6);">
+  <div class="card-body">
+    <div style="display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center;">
+      <h3 style="font-size: var(--font-size-lg); font-weight: var(--font-weight-semibold);">Export Data</h3>
+      <a href="{{ url_for('reports.export_comparison') }}" class="btn btn-primary">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+          <polyline points="17 8 12 3 7 8"/>
+          <line x1="12" y1="3" x2="12" y2="15"/>
+        </svg>
+        Scenario Comparison (CSV)
+      </a>
+      <a href="{{ url_for('reports.export_inventory') }}" class="btn btn-secondary">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+          <polyline points="17 8 12 3 7 8"/>
+          <line x1="12" y1="3" x2="12" y2="15"/>
+        </svg>
+        Current Inventory (CSV)
+      </a>
+      <a href="{{ url_for('reports.print_report') }}" class="btn btn-secondary" target="_blank">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polyline points="6 9 6 2 18 2 18 9"/>
+          <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/>
+          <rect x="6" y="14" width="12" height="8"/>
+        </svg>
+        Printable Report (PDF/HTML)
+      </a>
+    </div>
+  </div>
+</section>
+
+<!-- Report Preview -->
+<section class="card" style="margin-bottom: var(--space-6);" aria-labelledby="previewTitle">
+  <header class="card-header">
+    <h2 class="card-title" id="previewTitle">Report Preview</h2>
+    <div class="card-subtitle">Baseline scenario — 30 day horizon</div>
+  </header>
+  <div class="card-body">
+    <!-- Business Info -->
+    <div style="margin-bottom: var(--space-6); padding-bottom: var(--space-6); border-bottom: 1px solid var(--color-border-subtle);">
+      <h3 style="font-size: var(--font-size-lg); font-weight: var(--font-weight-semibold); margin-bottom: var(--space-4);">Business Information</h3>
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-4);">
+        <div>
+          <div style="font-size: var(--font-size-xs); color: var(--color-text-muted); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: var(--space-1);">Business Name</div>
+          <div style="font-weight: var(--font-weight-semibold);">{{ business_name }}</div>
+        </div>
+        <div>
+          <div style="font-size: var(--font-size-xs); color: var(--color-text-muted); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: var(--space-1);">Currency</div>
+          <div style="font-weight: var(--font-weight-semibold);">{{ currency_symbol }}</div>
+        </div>
+        <div>
+          <div style="font-size: var(--font-size-xs); color: var(--color-text-muted); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: var(--space-1);">Report Generated</div>
+          <div style="font-weight: var(--font-weight-semibold);">{{ generated_at.strftime('%Y-%m-%d %H:%M:%S') }}</div>
+        </div>
+        <div>
+          <div style="font-size: var(--font-size-xs); color: var(--color-text-muted); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: var(--space-1);">Methodology Version</div>
+          <div style="font-weight: var(--font-weight-semibold);">{{ methodology_version }}</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Scenario Assumptions -->
+    <div style="margin-bottom: var(--space-6); padding-bottom: var(--space-6); border-bottom: 1px solid var(--color-border-subtle);">
+      <h3 style="font-size: var(--font-size-lg); font-weight: var(--font-weight-semibold); margin-bottom: var(--space-4);">Scenario Assumptions</h3>
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-4);">
+        <div style="padding: var(--space-3); background: var(--color-bg-tertiary); border-radius: var(--radius-md);">
+          <div style="font-size: var(--font-size-xs); color: var(--color-text-muted); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: var(--space-1);">Horizon</div>
+          <div style="font-weight: var(--font-weight-semibold);">{{ baseline_result.simulation_horizon }} days</div>
+        </div>
+        <div style="padding: var(--space-3); background: var(--color-bg-tertiary); border-radius: var(--radius-md);">
+          <div style="font-size: var(--font-size-xs); color: var(--color-text-muted); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: var(--space-1);">Demand Multiplier</div>
+          <div style="font-weight: var(--font-weight-semibold);">{{ baseline_result.assumptions.demand_multiplier }}x</div>
+        </div>
+        <div style="padding: var(--space-3); background: var(--color-bg-tertiary); border-radius: var(--radius-md);">
+          <div style="font-size: var(--font-size-xs); color: var(--color-text-muted); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: var(--space-1);">Lead Time Multiplier</div>
+          <div style="font-weight: var(--font-weight-semibold);">{{ baseline_result.assumptions.lead_time_multiplier }}x</div>
+        </div>
+        <div style="padding: var(--space-3); background: var(--color-bg-tertiary); border-radius: var(--radius-md);">
+          <div style="font-size: var(--font-size-xs); color: var(--color-text-muted); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: var(--space-1);">Safety Stock Multiplier</div>
+          <div style="font-weight: var(--font-weight-semibold);">{{ baseline_result.assumptions.safety_stock_multiplier }}x</div>
+        </div>
+        <div style="padding: var(--space-3); background: var(--color-bg-tertiary); border-radius: var(--radius-md);">
+          <div style="font-size: var(--font-size-xs); color: var(--color-text-muted); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: var(--space-1);">Demand Mode</div>
+          <div style="font-weight: var(--font-weight-semibold);">{{ baseline_result.assumptions.demand_mode }}</div>
+        </div>
+        <div style="padding: var(--space-3); background: var(--color-bg-tertiary); border-radius: var(--radius-md);">
+          <div style="font-size: var(--font-size-xs); color: var(--color-text-muted); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: var(--space-1);">Price Elasticity</div>
+          <div style="font-weight: var(--font-weight-semibold);">{{ baseline_result.assumptions.price_elasticity }}</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Key Results -->
+    <div style="margin-bottom: var(--space-6);">
+      <h3 style="font-size: var(--font-size-lg); font-weight: var(--font-weight-semibold); margin-bottom: var(--space-4);">Key Results</h3>
+      <div class="kpi-grid">
+        <article class="kpi-card">
+          <div class="kpi-icon revenue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg></div>
+          <div class="kpi-content"><div class="kpi-label">Total Revenue</div><div class="kpi-value">{{ baseline_result.total_revenue|currency }}</div></div>
+        </article>
+        <article class="kpi-card">
+          <div class="kpi-icon" style="background: linear-gradient(135deg, #ef4444, #dc2626);"><svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></div>
+          <div class="kpi-content"><div class="kpi-label">COGS</div><div class="kpi-value">{{ baseline_result.total_cogs|currency }}</div></div>
+        </article>
+        <article class="kpi-card">
+          <div class="kpi-icon profit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg></div>
+          <div class="kpi-content"><div class="kpi-label">Gross Profit</div><div class="kpi-value">{{ baseline_result.gross_profit|currency }}</div></div>
+        </article>
+        <article class="kpi-card">
+          <div class="kpi-icon" style="background: linear-gradient(135deg, #8b5cf6, #7c3aed);"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></div>
+          <div class="kpi-content"><div class="kpi-label">Purchasing</div><div class="kpi-value">{{ baseline_result.purchasing_expenditure|currency }}</div></div>
+        </article>
+        <article class="kpi-card">
+          <div class="kpi-icon units"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg></div>
+          <div class="kpi-content"><div class="kpi-label">Ending Stock</div><div class="kpi-value">{{ baseline_result.ending_stock|number }}</div></div>
+        </article>
+        <article class="kpi-card">
+          <div class="kpi-icon value"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg></div>
+          <div class="kpi-content"><div class="kpi-label">Ending Inventory Value</div><div class="kpi-value">{{ baseline_result.ending_inventory_value|currency }}</div></div>
+        </article>
+        <article class="kpi-card">
+          <div class="kpi-icon warning"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg></div>
+          <div class="kpi-content"><div class="kpi-label">Stockout Days</div><div class="kpi-value">{{ baseline_result.stockout_days }}</div></div>
+        </article>
+        <article class="kpi-card">
+          <div class="kpi-icon" style="background: linear-gradient(135deg, #ef4444, #dc2626);"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg></div>
+          <div class="kpi-content"><div class="kpi-label">Unmet Demand</div><div class="kpi-value">{{ baseline_result.unmet_demand_units|number }}</div></div>
+        </article>
+        <article class="kpi-card">
+          <div class="kpi-icon" style="background: linear-gradient(135deg, #3b82f6, #2563eb);"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></div>
+          <div class="kpi-content"><div class="kpi-label">Fulfillment Rate</div><div class="kpi-value">{{ (baseline_result.demand_fulfillment_rate * 100)|round(1) }}%</div></div>
+        </article>
+        <article class="kpi-card">
+          <div class="kpi-icon" style="background: linear-gradient(135deg, #f59e0b, #d97706);"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg></div>
+          <div class="kpi-content"><div class="kpi-label">Peak Funding</div><div class="kpi-value">{{ baseline_result.peak_funding_requirement|currency }}</div></div>
+        </article>
+      </div>
+    </div>
+
+    <!-- Inventory Summary -->
+    <div>
+      <h3 style="font-size: var(--font-size-lg); font-weight: var(--font-weight-semibold); margin-bottom: var(--space-4);">Inventory Summary</h3>
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-4);">
+        <div style="padding: var(--space-4); background: var(--color-bg-tertiary); border-radius: var(--radius-md); text-align: center;">
+          <div style="font-size: var(--font-size-2xl); font-weight: var(--font-weight-bold); color: var(--color-accent-primary);">{{ total_products }}</div>
+          <div style="font-size: var(--font-size-xs); color: var(--color-text-muted); text-transform: uppercase; letter-spacing: 0.05em;">Total Products</div>
+        </div>
+        <div style="padding: var(--space-4); background: var(--color-bg-tertiary); border-radius: var(--radius-md); text-align: center;">
+          <div style="font-size: var(--font-size-2xl); font-weight: var(--font-weight-bold); color: var(--color-text-primary);">{{ total_units|number }}</div>
+          <div style="font-size: var(--font-size-xs); color: var(--color-text-muted); text-transform: uppercase; letter-spacing: 0.05em;">Total Units</div>
+        </div>
+        <div style="padding: var(--space-4); background: var(--color-bg-tertiary); border-radius: var(--radius-md); text-align: center;">
+          <div style="font-size: var(--font-size-2xl); font-weight: var(--font-weight-bold); color: var(--color-text-primary);">{{ inventory_value|currency }}</div>
+          <div style="font-size: var(--font-size-xs); color: var(--color-text-muted); text-transform: uppercase; letter-spacing: 0.05em;">Inventory Value</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Charts Preview -->
+<section class="card" aria-labelledby="chartsTitle">
+  <header class="card-header">
+    <h2 class="card-title" id="chartsTitle">Charts</h2>
+    <div class="card-subtitle">Visualizations from baseline simulation</div>
+  </header>
+  <div class="card-body">
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(400px, 1fr)); gap: var(--space-6);">
+      <div class="chart-container" style="height: 300px;">
+        <canvas id="reportSalesChart"></canvas>
+      </div>
+      <div class="chart-container" style="height: 300px;">
+        <canvas id="reportInventoryChart"></canvas>
+      </div>
+    </div>
+  </div>
+</section>
+
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+  const dailySales = {{ baseline_result.daily_results|tojson }};
+  const productResults = Object.values({{ baseline_result.product_results|tojson }});
+
+  // Sales Chart
+  if (dailySales && dailySales.length > 0) {
+    FlowTwin.createChart('reportSalesChart', {
+      type: 'line',
+      data: {
+        labels: dailySales.map(d => d.date.substring(5)),
+        datasets: [
+          { label: 'Revenue', data: dailySales.map(d => d.total_revenue), borderColor: '#10b981', backgroundColor: 'rgba(16,185,129,0.1)', fill: true, tension: 0.3, pointRadius: 0, pointHoverRadius: 4 },
+          { label: 'Gross Profit', data: dailySales.map(d => d.gross_profit), borderColor: '#06d6a0', backgroundColor: 'rgba(6,214,160,0.1)', fill: true, tension: 0.3, pointRadius: 0, pointHoverRadius: 4 },
+          { label: 'Unmet Demand', data: dailySales.map(d => d.total_unmet), borderColor: '#ef4444', backgroundColor: 'rgba(239,68,68,0.1)', fill: true, tension: 0.3, pointRadius: 0, pointHoverRadius: 4, yAxisID: 'y1' },
+        ]
+      },
+      options: {
+        scales: {
+          y: { type: 'linear', position: 'left', beginAtZero: true, title: { display: true, text: '₹', color: '#64748b', font: { size: 11 } }, grid: { color: '#233044' }, ticks: { color: '#64748b', callback: v => '₹' + v.toLocaleString() } },
+          y1: { type: 'linear', position: 'right', beginAtZero: true, title: { display: true, text: 'Units', color: '#64748b', font: { size: 11 } }, grid: { drawOnChartArea: false }, ticks: { color: '#64748b' } },
+          x: { grid: { color: '#233044' }, ticks: { color: '#64748b' } },
+        }
+      }
+    });
+  }
+
+  // Inventory Chart - Top 10 by value
+  if (productResults && productResults.length > 0) {
+    productResults.sort((a, b) => b.total_revenue - a.total_revenue);
+    const topProducts = productResults.slice(0, 10);
+
+    FlowTwin.createChart('reportInventoryChart', {
+      type: 'bar',
+      data: {
+        labels: topProducts.map(p => p.name.length > 20 ? p.name.substring(0,20)+'…' : p.name),
+        datasets: [
+          { label: 'Revenue', data: topProducts.map(p => p.total_revenue), backgroundColor: 'rgba(16,185,129,0.7)', borderColor: '#10b981', borderWidth: 1, borderRadius: 4 },
+          { label: 'Profit', data: topProducts.map(p => p.gross_profit), backgroundColor: 'rgba(6,214,160,0.7)', borderColor: '#06d6a0', borderWidth: 1, borderRadius: 4 },
+          { label: 'Unmet', data: topProducts.map(p => p.total_unmet), backgroundColor: 'rgba(239,68,68,0.7)', borderColor: '#ef4444', borderWidth: 1, borderRadius: 4, type: 'bar' },
+        ]
+      },
+      options: {
+        indexAxis: 'y',
+        scales: {
+          x: { beginAtZero: true, grid: { color: '#233044' }, ticks: { color: '#64748b', callback: v => '₹' + v.toLocaleString() } },
+          y: { grid: { color: '#233044' }, ticks: { color: '#64748b' } },
+        }
+      }
+    });
+  }
+});
+</script>
+{% endblock %}

@@ -1,0 +1,404 @@
+{% extends "base.html" %}
+
+{% block title %}Scenario Comparison — {{ app_name }}{% endblock %}
+
+{% block page_title %}Scenario Comparison{% endblock %}
+
+{% block content %}
+<section class="page-intro" aria-labelledby="scenarioIntroTitle">
+  <span class="eyebrow">COMPARE POSSIBLE OUTCOMES</span>
+  <h2 id="scenarioIntroTitle">See how different plans compare</h2>
+  <p>Choose the scenarios you want to focus on. Results are estimates based on the assumptions shown, not changes to your real inventory.</p>
+</section>
+
+<!-- Scenario Selector -->
+<section class="card" style="margin-bottom: var(--space-6);">
+  <div class="card-body">
+    <div style="display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center;">
+      <h3 style="font-size: var(--font-size-lg); font-weight: var(--font-weight-semibold);">Choose scenarios to show</h3>
+      <div style="display: flex; gap: var(--space-2); flex-wrap: wrap;">
+        {% for scenario in scenarios %}
+        <label style="display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); background: var(--color-bg-tertiary); border: 1px solid var(--color-border-subtle); border-radius: var(--radius-md); cursor: pointer; transition: all var(--transition-fast);">
+          <input type="checkbox" name="compare_scenarios" value="{{ scenario.id }}" {% if scenario.is_baseline %}checked disabled{% endif %} style="accent-color: var(--color-accent-primary);">
+          <span>{{ scenario.name }}{% if scenario.is_baseline %} (Baseline){% endif %}</span>
+        </label>
+        {% endfor %}
+      </div>
+      <button type="button" id="runComparisonBtn" class="btn btn-primary" disabled aria-controls="comparisonResults">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polygon points="5 3 19 12 5 21 5 3"/>
+        </svg>
+        Compare Selected
+      </button>
+      <button type="button" id="showAllScenariosBtn" class="btn btn-ghost" hidden>Show all scenarios</button>
+      <a href="{{ url_for('simulation.index') }}" class="btn btn-secondary">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+          <polyline points="17 8 12 3 7 8"/>
+          <line x1="12" y1="3" x2="12" y2="15"/>
+        </svg>
+        Run New Simulation
+      </a>
+    </div>
+    <p id="comparisonStatus" class="form-help" role="status" aria-live="polite">Select at least one alternative scenario to compare it with the baseline.</p>
+  </div>
+</section>
+
+<!-- Comparison Table -->
+<div id="comparisonResults">
+<section class="card" aria-labelledby="comparisonTitle">
+  <header class="card-header">
+    <h2 class="card-title" id="comparisonTitle">Metrics Comparison</h2>
+    <div class="card-subtitle">Baseline vs. Alternative Strategies</div>
+  </header>
+  <div class="card-body" style="padding: 0;">
+    <div class="table-container">
+      <table class="table" data-sortable>
+        <thead>
+          <tr>
+            <th>Metric</th>
+            {% for scenario in scenarios %}
+            <th data-scenario-id="{{ scenario.id }}">{{ scenario.name }}{% if scenario.is_baseline %} <span class="badge badge-success" style="font-size: var(--font-size-xs);">Baseline</span>{% endif %}</th>
+            {% endfor %}
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Revenue</strong></td>
+            {% for scenario in scenarios %}
+            <td class="numeric" data-scenario-id="{{ scenario.id }}">{{ scenario.result.total_revenue|currency }}</td>
+            {% endfor %}
+          </tr>
+          <tr>
+            <td><strong>COGS</strong></td>
+            {% for scenario in scenarios %}
+            <td class="numeric" data-scenario-id="{{ scenario.id }}">{{ scenario.result.total_cogs|currency }}</td>
+            {% endfor %}
+          </tr>
+          <tr style="background: var(--color-success-bg);">
+            <td><strong>Gross Profit</strong></td>
+            {% for scenario in scenarios %}
+            <td class="numeric" data-scenario-id="{{ scenario.id }}"><strong>{{ scenario.result.gross_profit|currency }}</strong></td>
+            {% endfor %}
+          </tr>
+          <tr>
+            <td><strong>Purchasing Expenditure</strong></td>
+            {% for scenario in scenarios %}
+            <td class="numeric" data-scenario-id="{{ scenario.id }}">{{ scenario.result.purchasing_expenditure|currency }}</td>
+            {% endfor %}
+          </tr>
+          <tr>
+            <td><strong>Ending Stock (Units)</strong></td>
+            {% for scenario in scenarios %}
+            <td class="numeric" data-scenario-id="{{ scenario.id }}">{{ scenario.result.ending_stock|number }}</td>
+            {% endfor %}
+          </tr>
+          <tr>
+            <td><strong>Ending Inventory Value</strong></td>
+            {% for scenario in scenarios %}
+            <td class="numeric" data-scenario-id="{{ scenario.id }}">{{ scenario.result.ending_inventory_value|currency }}</td>
+            {% endfor %}
+          </tr>
+          <tr>
+            <td><strong>Stockout Days</strong></td>
+            {% for scenario in scenarios %}
+            <td class="numeric" data-scenario-id="{{ scenario.id }}">{{ scenario.result.stockout_days }}</td>
+            {% endfor %}
+          </tr>
+          <tr>
+            <td><strong>Unmet Demand (Units)</strong></td>
+            {% for scenario in scenarios %}
+            <td class="numeric" data-scenario-id="{{ scenario.id }}" style="color: {{ 'var(--color-error)' if scenario.result.unmet_demand_units > 0 else 'var(--color-text-primary)' }}">{{ scenario.result.unmet_demand_units|number }}</td>
+            {% endfor %}
+          </tr>
+          <tr>
+            <td><strong>Demand Fulfillment Rate</strong></td>
+            {% for scenario in scenarios %}
+            <td class="numeric" data-scenario-id="{{ scenario.id }}">{{ (scenario.result.demand_fulfillment_rate * 100)|round(1) }}%</td>
+            {% endfor %}
+          </tr>
+          <tr>
+            <td><strong>Peak Funding Requirement</strong></td>
+            {% for scenario in scenarios %}
+            <td class="numeric" data-scenario-id="{{ scenario.id }}">{{ scenario.result.peak_funding_requirement|currency }}</td>
+            {% endfor %}
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- Percentage Difference Table -->
+{% set baseline = scenarios|selectattr('is_baseline')|list|first %}
+{% if baseline and scenarios|length > 1 %}
+<section class="card" style="margin-top: var(--space-6);" aria-labelledby="diffTitle">
+  <header class="card-header">
+    <h2 class="card-title" id="diffTitle">Percentage Difference vs. Baseline</h2>
+    <div class="card-subtitle">Positive is not always better; consider what each measure means for your store.</div>
+  </header>
+  <div class="card-body" style="padding: 0;">
+    <div class="table-container">
+      <table class="table">
+        <thead>
+          <tr>
+            <th>Metric</th>
+            {% for scenario in scenarios %}
+            {% if not scenario.is_baseline %}
+            <th data-scenario-id="{{ scenario.id }}">{{ scenario.name }}</th>
+            {% endif %}
+            {% endfor %}
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Revenue</strong></td>
+            {% for scenario in scenarios %}
+            {% if not scenario.is_baseline and scenario.comparison %}
+            <td data-scenario-id="{{ scenario.id }}" class="numeric {% if scenario.comparison.revenue.pct > 0 %}positive{% elif scenario.comparison.revenue.pct < 0 %}negative{% endif %}">
+              {{ scenario.comparison.revenue.pct|round(1) }}%
+              <br><small>({{ scenario.comparison.revenue.diff|currency }})</small>
+            </td>
+            {% endif %}
+            {% endfor %}
+          </tr>
+          <tr>
+            <td><strong>COGS</strong></td>
+            {% for scenario in scenarios %}
+            {% if not scenario.is_baseline and scenario.comparison %}
+            <td data-scenario-id="{{ scenario.id }}" class="numeric {% if scenario.comparison.cogs.pct < 0 %}positive{% elif scenario.comparison.cogs.pct > 0 %}negative{% endif %}">
+              {{ scenario.comparison.cogs.pct|round(1) }}%
+              <br><small>({{ scenario.comparison.cogs.diff|currency }})</small>
+            </td>
+            {% endif %}
+            {% endfor %}
+          </tr>
+          <tr style="background: var(--color-success-bg);">
+            <td><strong>Gross Profit</strong></td>
+            {% for scenario in scenarios %}
+            {% if not scenario.is_baseline and scenario.comparison %}
+            <td data-scenario-id="{{ scenario.id }}" class="numeric {% if scenario.comparison.gross_profit.pct > 0 %}positive{% elif scenario.comparison.gross_profit.pct < 0 %}negative{% endif %}">
+              {{ scenario.comparison.gross_profit.pct|round(1) }}%
+              <br><small>({{ scenario.comparison.gross_profit.diff|currency }})</small>
+            </td>
+            {% endif %}
+            {% endfor %}
+          </tr>
+          <tr>
+            <td><strong>Purchasing Expenditure</strong></td>
+            {% for scenario in scenarios %}
+            {% if not scenario.is_baseline and scenario.comparison %}
+            <td data-scenario-id="{{ scenario.id }}" class="numeric {% if scenario.comparison.purchasing_expenditure.pct < 0 %}positive{% elif scenario.comparison.purchasing_expenditure.pct > 0 %}negative{% endif %}">
+              {{ scenario.comparison.purchasing_expenditure.pct|round(1) }}%
+              <br><small>({{ scenario.comparison.purchasing_expenditure.diff|currency }})</small>
+            </td>
+            {% endif %}
+            {% endfor %}
+          </tr>
+          <tr>
+            <td><strong>Ending Stock</strong></td>
+            {% for scenario in scenarios %}
+            {% if not scenario.is_baseline and scenario.comparison %}
+            <td data-scenario-id="{{ scenario.id }}" class="numeric {% if scenario.comparison.ending_stock.pct > 0 %}positive{% elif scenario.comparison.ending_stock.pct < 0 %}negative{% endif %}">
+              {{ scenario.comparison.ending_stock.pct|round(1) }}%
+              <br><small>({{ scenario.comparison.ending_stock.diff|number }})</small>
+            </td>
+            {% endif %}
+            {% endfor %}
+          </tr>
+          <tr>
+            <td><strong>Stockout Days</strong></td>
+            {% for scenario in scenarios %}
+            {% if not scenario.is_baseline and scenario.comparison %}
+            <td data-scenario-id="{{ scenario.id }}" class="numeric {% if scenario.comparison.stockout_days.pct < 0 %}positive{% elif scenario.comparison.stockout_days.pct > 0 %}negative{% endif %}">
+              {{ scenario.comparison.stockout_days.pct|round(1) }}%
+              <br><small>({{ scenario.comparison.stockout_days.diff|number }})</small>
+            </td>
+            {% endif %}
+            {% endfor %}
+          </tr>
+          <tr>
+            <td><strong>Unmet Demand</strong></td>
+            {% for scenario in scenarios %}
+            {% if not scenario.is_baseline and scenario.comparison %}
+            <td data-scenario-id="{{ scenario.id }}" class="numeric {% if scenario.comparison.unmet_demand_units.pct < 0 %}positive{% elif scenario.comparison.unmet_demand_units.pct > 0 %}negative{% endif %}">
+              {{ scenario.comparison.unmet_demand_units.pct|round(1) }}%
+              <br><small>({{ scenario.comparison.unmet_demand_units.diff|number }})</small>
+            </td>
+            {% endif %}
+            {% endfor %}
+          </tr>
+          <tr>
+            <td><strong>Fulfillment Rate</strong></td>
+            {% for scenario in scenarios %}
+            {% if not scenario.is_baseline and scenario.comparison %}
+            <td data-scenario-id="{{ scenario.id }}" class="numeric {% if scenario.comparison.demand_fulfillment_rate.pct > 0 %}positive{% elif scenario.comparison.demand_fulfillment_rate.pct < 0 %}negative{% endif %}">
+              {{ (scenario.comparison.demand_fulfillment_rate.diff * 100)|round(1) }}%
+            </td>
+            {% endif %}
+            {% endfor %}
+          </tr>
+          <tr>
+            <td><strong>Peak Funding</strong></td>
+            {% for scenario in scenarios %}
+            {% if not scenario.is_baseline and scenario.comparison %}
+            <td data-scenario-id="{{ scenario.id }}" class="numeric {% if scenario.comparison.peak_funding_requirement.pct < 0 %}positive{% elif scenario.comparison.peak_funding_requirement.pct > 0 %}negative{% endif %}">
+              {{ scenario.comparison.peak_funding_requirement.pct|round(1) }}%
+              <br><small>({{ scenario.comparison.peak_funding_requirement.diff|currency }})</small>
+            </td>
+            {% endif %}
+            {% endfor %}
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+{% endif %}
+
+</div>
+
+<!-- Scenario Details -->
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(350px, 1fr)); gap: var(--space-6); margin-top: var(--space-6);">
+  {% for scenario in scenarios %}
+  <section class="card" aria-labelledby="scenarioDetail{{ loop.index }}" data-scenario-id="{{ scenario.id }}">
+    <header class="card-header">
+      <h3 class="card-title" id="scenarioDetail{{ loop.index }}">{{ scenario.name }}{% if scenario.is_baseline %} <span class="badge badge-success">Baseline</span>{% endif %}</h3>
+      <div class="card-subtitle">{{ scenario.description }}</div>
+    </header>
+    <div class="card-body">
+      <div style="display: grid; gap: var(--space-3); margin-bottom: var(--space-4);">
+        <div style="display: flex; justify-content: space-between; padding: var(--space-2); background: var(--color-bg-tertiary); border-radius: var(--radius-sm);">
+          <span>Horizon</span>
+          <strong>{{ scenario.assumptions.horizon_days }} days</strong>
+        </div>
+        <div style="display: flex; justify-content: space-between; padding: var(--space-2); background: var(--color-bg-tertiary); border-radius: var(--radius-sm);">
+          <span>Demand Multiplier</span>
+          <strong>{{ scenario.assumptions.demand_multiplier }}x</strong>
+        </div>
+        <div style="display: flex; justify-content: space-between; padding: var(--space-2); background: var(--color-bg-tertiary); border-radius: var(--radius-sm);">
+          <span>Lead Time Multiplier</span>
+          <strong>{{ scenario.assumptions.lead_time_multiplier }}x</strong>
+        </div>
+        <div style="display: flex; justify-content: space-between; padding: var(--space-2); background: var(--color-bg-tertiary); border-radius: var(--radius-sm);">
+          <span>Selling Price Multiplier</span>
+          <strong>{{ scenario.assumptions.selling_price_multiplier }}x</strong>
+        </div>
+        <div style="display: flex; justify-content: space-between; padding: var(--space-2); background: var(--color-bg-tertiary); border-radius: var(--radius-sm);">
+          <span>Purchase Cost Multiplier</span>
+          <strong>{{ scenario.assumptions.purchase_cost_multiplier }}x</strong>
+        </div>
+        <div style="display: flex; justify-content: space-between; padding: var(--space-2); background: var(--color-bg-tertiary); border-radius: var(--radius-sm);">
+          <span>Safety Stock Multiplier</span>
+          <strong>{{ scenario.assumptions.safety_stock_multiplier }}x</strong>
+        </div>
+        <div style="display: flex; justify-content: space-between; padding: var(--space-2); background: var(--color-bg-tertiary); border-radius: var(--radius-sm);">
+          <span>Status</span>
+          <strong><span class="badge badge-{{ scenario.status }}">{{ scenario.status.title() }}</span></strong>
+        </div>
+        {% if scenario.run_at %}
+        <div style="display: flex; justify-content: space-between; padding: var(--space-2); background: var(--color-bg-tertiary); border-radius: var(--radius-sm);">
+          <span>Last Run</span>
+          <strong>{{ scenario.run_at.strftime('%b %d, %Y %H:%M') }}</strong>
+        </div>
+        {% endif %}
+      </div>
+
+      <div style="display: flex; gap: var(--space-2); flex-wrap: wrap;">
+        <a href="{{ url_for('simulation.index') }}" class="btn btn-secondary btn-sm">Re-run</a>
+        <a href="{{ url_for('advisor.index') }}" class="btn btn-ghost btn-sm">Ask Advisor</a>
+        {% if not scenario.is_baseline %}
+        <form action="{{ url_for('scenarios.delete_scenario', scenario_id=scenario.id) }}" method="POST" style="display: inline;" onsubmit="return confirm('Delete this scenario?')">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+        </form>
+        {% endif %}
+      </div>
+    </div>
+  </section>
+  {% endfor %}
+</div>
+
+<!-- Trade-offs Summary -->
+<section class="card" style="margin-top: var(--space-6);">
+  <header class="card-header">
+    <div>
+      <h2 class="card-title">Key Trade-offs Summary</h2>
+      <div class="card-subtitle">Summary across all available scenarios</div>
+    </div>
+  </header>
+  <div class="card-body">
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--space-4);">
+      <div style="padding: var(--space-4); background: var(--color-success-bg); border-radius: var(--radius-md); border: 1px solid rgba(16, 185, 129, 0.3);">
+        <h4 style="color: var(--color-success); margin-bottom: var(--space-2);">✓ Best for Profit</h4>
+        <p style="font-size: var(--font-size-sm); color: var(--color-text-secondary);">
+          {% set best_profit = scenarios|sort(attribute='result.gross_profit', reverse=true)|first %}
+          {{ best_profit.name }} achieves the highest gross profit ({{ best_profit.result.gross_profit|currency }}).
+        </p>
+      </div>
+      <div style="padding: var(--space-4); background: var(--color-info-bg); border-radius: var(--radius-md); border: 1px solid rgba(59, 130, 246, 0.3);">
+        <h4 style="color: var(--color-info); margin-bottom: var(--space-2);">✓ Best for Service Level</h4>
+        <p style="font-size: var(--font-size-sm); color: var(--color-text-secondary);">
+          {% set best_fulfill = scenarios|sort(attribute='result.demand_fulfillment_rate', reverse=true)|first %}
+          {{ best_fulfill.name }} has the highest fulfillment rate ({{ (best_fulfill.result.demand_fulfillment_rate * 100)|round(1) }}%).
+        </p>
+      </div>
+      <div style="padding: var(--space-4); background: var(--color-warning-bg); border-radius: var(--radius-md); border: 1px solid rgba(245, 158, 11, 0.3);">
+        <h4 style="color: var(--color-warning); margin-bottom: var(--space-2);">⚠ Lowest Cash Requirement</h4>
+        <p style="font-size: var(--font-size-sm); color: var(--color-text-secondary);">
+          {% set best_cash = scenarios|sort(attribute='result.peak_funding_requirement')|first %}
+          {{ best_cash.name }} requires the least peak funding ({{ best_cash.result.peak_funding_requirement|currency }}).
+        </p>
+      </div>
+      <div style="padding: var(--space-4); background: var(--color-error-bg); border-radius: var(--radius-md); border: 1px solid rgba(239, 68, 68, 0.3);">
+        <h4 style="color: var(--color-error); margin-bottom: var(--space-2);">⚠ Highest Stockout Risk</h4>
+        <p style="font-size: var(--font-size-sm); color: var(--color-text-secondary);">
+          {% set worst_stockout = scenarios|sort(attribute='result.stockout_days', reverse=true)|first %}
+          {{ worst_stockout.name }} has the most stockout days ({{ worst_stockout.result.stockout_days }}).
+        </p>
+      </div>
+    </div>
+  </div>
+</section>
+
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+  const checkboxes = document.querySelectorAll('input[name="compare_scenarios"]');
+  const runBtn = document.getElementById('runComparisonBtn');
+  const showAllBtn = document.getElementById('showAllScenariosBtn');
+  const status = document.getElementById('comparisonStatus');
+
+  checkboxes.forEach(cb => {
+    cb.addEventListener('change', updateButtonState);
+  });
+
+  function updateButtonState() {
+    const checked = document.querySelectorAll('input[name="compare_scenarios"]:checked').length;
+    runBtn.disabled = checked < 2;
+  }
+
+  runBtn.addEventListener('click', function() {
+    const selected = Array.from(document.querySelectorAll('input[name="compare_scenarios"]:checked'))
+      .map(checkbox => checkbox.value);
+    document.querySelectorAll('[data-scenario-id]').forEach(item => {
+      item.hidden = !selected.includes(item.dataset.scenarioId);
+    });
+    status.textContent = `Showing the baseline and ${selected.length - 1} selected scenario${selected.length === 2 ? '' : 's'}.`;
+    showAllBtn.hidden = false;
+  });
+
+  showAllBtn.addEventListener('click', function() {
+    document.querySelectorAll('[data-scenario-id]').forEach(item => {
+      item.hidden = false;
+    });
+    status.textContent = 'All scenarios are shown.';
+    showAllBtn.hidden = true;
+  });
+
+  updateButtonState();
+});
+</script>
+{% endblock %}

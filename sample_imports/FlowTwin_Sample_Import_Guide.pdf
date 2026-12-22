@@ -1,0 +1,80 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 7 0 R >> >> /Contents 4 0 R >>
+endobj
+4 0 obj
+<< /Length 1719 >>
+stream
+BT /F1 22 Tf 48 790 Td (FlowTwin Sample Import Guide) Tj ET
+BT /F1 10 Tf 48 743 Td (Reference for the four sample CSV files in this folder. The app accepts CSV or Excel) Tj ET
+BT /F1 10 Tf 48 726 Td (files; PDF files are guides only.) Tj ET
+BT /F1 10 Tf 48 695 Td (For each preview, choose the matching Data Type, select its CSV, then click Preview &) Tj ET
+BT /F1 10 Tf 48 678 Td (Validate. Required columns must be filled in. Optional columns may be blank or) Tj ET
+BT /F1 10 Tf 48 661 Td (omitted.) Tj ET
+BT /F1 15 Tf 48 626 Td (Products \(choose Products\)) Tj ET
+BT /F1 10 Tf 48 596 Td (Required: product_id, name, category, supplier_id, unit_purchase_cost, selling_price,) Tj ET
+BT /F1 10 Tf 48 579 Td (current_stock, reorder_point) Tj ET
+BT /F1 10 Tf 48 556 Td (Optional: safety_stock, avg_daily_demand, unit_of_measure) Tj ET
+BT /F1 10 Tf 48 531 Td (Example values: TRY-PROD-101, Test Basmati Rice 1 kg, Staples, SUP002, 60, 78, 40, 12,) Tj ET
+BT /F1 10 Tf 48 514 Td (8, 2, packets) Tj ET
+BT /F1 15 Tf 48 479 Td (Suppliers \(choose Suppliers\)) Tj ET
+BT /F1 10 Tf 48 449 Td (Required: supplier_id, name) Tj ET
+BT /F1 10 Tf 48 426 Td (Optional: contact_person, email, phone, address, lead_time_days, payment_terms) Tj ET
+BT /F1 10 Tf 48 401 Td (Example values: TRY-SUP-101, Sample Fresh Foods, Asha Patel, asha@freshfoods.example,) Tj ET
+BT /F1 10 Tf 48 384 Td (+91-9000000001, Mumbai, 3, Net 15) Tj ET
+BT /F1 10 Tf 48 349 Td (Products and supplier sample IDs are new, unique examples. The product rows refer to) Tj ET
+BT /F1 10 Tf 48 332 Td (existing demo suppliers SUP001 and SUP002 so their preview passes the current) Tj ET
+BT /F1 10 Tf 48 315 Td (demo-data checks.) Tj ET
+BT /F1 9 Tf 500 30 Td (1 / 2) Tj ET
+endstream
+endobj
+5 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 7 0 R >> >> /Contents 6 0 R >>
+endobj
+6 0 obj
+<< /Length 1463 >>
+stream
+BT /F1 15 Tf 48 790 Td (Sales History \(choose Sales History\)) Tj ET
+BT /F1 10 Tf 48 760 Td (Required: product_id, date, units_sold) Tj ET
+BT /F1 10 Tf 48 737 Td (Optional: unit_price, revenue) Tj ET
+BT /F1 10 Tf 48 712 Td (Example values: OIL001, 2026-12-10, 8, 150, 1200) Tj ET
+BT /F1 15 Tf 48 677 Td (Purchase Orders \(choose Purchase Orders\)) Tj ET
+BT /F1 10 Tf 48 647 Td (Required: order_id, supplier_id, product_id, quantity, unit_cost, order_date) Tj ET
+BT /F1 10 Tf 48 624 Td (Optional: expected_date, status, notes) Tj ET
+BT /F1 10 Tf 48 599 Td (Example values: TRY-PO-101, SUP001, OIL001, 25, 120, 2026-12-01, 2026-12-05, ordered,) Tj ET
+BT /F1 10 Tf 48 582 Td (Sample restock order) Tj ET
+BT /F1 15 Tf 48 547 Td (Helpful tips) Tj ET
+BT /F1 10 Tf 48 517 Td (Use dates in YYYY-MM-DD format and enter numbers without currency symbols or thousands) Tj ET
+BT /F1 10 Tf 48 500 Td (separators.) Tj ET
+BT /F1 10 Tf 48 477 Td (Sales and purchase order examples use OIL001, RICE001, SUP001, and SUP002 from the) Tj ET
+BT /F1 10 Tf 48 460 Td (built-in demo store so reference checks pass.) Tj ET
+BT /F1 10 Tf 48 437 Td (The current import screen previews and validates files only. It does not save records) Tj ET
+BT /F1 10 Tf 48 420 Td (to the business database; no data changes when you preview these examples.) Tj ET
+BT /F1 10 Tf 48 385 Td (Files provided: products.csv, suppliers.csv, sales.csv, purchase_orders.csv) Tj ET
+BT /F1 9 Tf 500 30 Td (2 / 2) Tj ET
+endstream
+endobj
+7 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+xref
+0 8
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000121 00000 n 
+0000000247 00000 n 
+0000002018 00000 n 
+0000002144 00000 n 
+0000003659 00000 n 
+trailer
+<< /Size 8 /Root 1 0 R >>
+startxref
+3729
+%%EOF

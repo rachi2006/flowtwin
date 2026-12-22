@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FlowTwin Report — {{ business_name }}</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: 'Inter', sans-serif; font-size: 12px; line-height: 1.5; color: #1f2937; background: white; }
+        .page { max-width: 800px; margin: 0 auto; padding: 40px; }
+        .header { text-align: center; margin-bottom: 32px; padding-bottom: 24px; border-bottom: 2px solid #06d6a0; }
+        .header h1 { font-size: 28px; font-weight: 700; color: #0a0f1a; margin-bottom: 8px; }
+        .header .tagline { font-size: 14px; color: #64748b; }
+        .header .meta { display: flex; justify-content: center; gap: 24px; margin-top: 16px; font-size: 11px; color: #64748b; }
+        .section { margin-bottom: 32px; }
+        .section-title { font-size: 16px; font-weight: 600; color: #0a0f1a; margin-bottom: 16px; padding-bottom: 8px; border-bottom: 1px solid #e2e8f0; }
+        .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 24px; }
+        .kpi { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px; text-align: center; }
+        .kpi-label { font-size: 10px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b; margin-bottom: 4px; }
+        .kpi-value { font-size: 18px; font-weight: 700; color: #0a0f1a; }
+        .kpi-value.profit { color: #10b981; }
+        .kpi-value.cost { color: #ef4444; }
+        .table { width: 100%; border-collapse: collapse; font-size: 11px; margin-bottom: 16px; }
+        .table th, .table td { padding: 8px 12px; text-align: left; border-bottom: 1px solid #e2e8f0; }
+        .table th { background: #f1f5f9; font-weight: 600; color: #475569; text-transform: uppercase; letter-spacing: 0.05em; font-size: 10px; }
+        .table td { color: #1f2937; }
+        .table tr:last-child td { border-bottom: none; }
+        .table .numeric { text-align: right; font-family: monospace; }
+        .table .positive { color: #10b981; }
+        .table .negative { color: #ef4444; }
+        .assumptions-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+        .assumption { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; }
+        .assumption-label { font-size: 9px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b; margin-bottom: 4px; }
+        .assumption-value { font-size: 14px; font-weight: 600; color: #0a0f1a; }
+        .chart-container { height: 300px; margin-bottom: 24px; }
+        .footer { text-align: center; margin-top: 40px; padding-top: 24px; border-top: 1px solid #e2e8f0; font-size: 10px; color: #94a3b8; }
+        .disclaimer { background: #fef3c7; border: 1px solid #f59e0b; border-radius: 8px; padding: 12px; margin-bottom: 24px; font-size: 11px; color: #92400e; }
+        .disclaimer strong { color: #92400e; }
+        @media print {
+            .page { padding: 0; }
+            .chart-container { page-break-inside: avoid; }
+            .section { page-break-inside: avoid; }
+            .kpi-grid { page-break-inside: avoid; }
+        }
+        @media screen {
+            .no-print { display: block; }
+        }
+        @media print {
+            .no-print { display: none !important; }
+        }
+    </style>
+</head>
+<body>
+    <div class="no-print" style="text-align: center; padding: 20px; background: #f1f5f9;">
+        <button onclick="window.print()" style="padding: 12px 24px; background: #06d6a0; color: white; border: none; border-radius: 6px; font-weight: 600; cursor: pointer;">Print / Save as PDF</button>
+    </div>
+
+    <div class="page">
+        <!-- Header -->
+        <header class="header">
+            <h1>FlowTwin Simulation Report</h1>
+            <div class="tagline">Simulate Before You Decide</div>
+            <div class="meta">
+                <span><strong>Business:</strong> {{ business_name }}</span>
+                <span><strong>Generated:</strong> {{ generated_at.strftime('%Y-%m-%d %H:%M') }}</span>
+                <span><strong>Methodology:</strong> v{{ methodology_version }}</span>
+                <span><strong>Currency:</strong> {{ currency_symbol }}</span>
+            </div>
+        </header>
+
+        <!-- Disclaimer -->
+        <div class="disclaimer">
+            <strong>Important:</strong> This report contains simulated projections based on the assumptions listed below.
+            Actual business results will vary due to factors not modeled here (seasonality, promotions, demand shocks, supplier disruptions, etc.).
+            Simulated metrics are clearly distinguished from observed historical data. This is a decision-support tool, not a prediction.
+        </div>
+
+        <!-- Business Information -->
+        <section class="section">
+            <h2 class="section-title">Business & Dataset Information</h2>
+            <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px;">
+                <div>
+                    <div class="assumption-label">Business Name</div>
+                    <div class="assumption-value">{{ business_name }}</div>
+                </div>
+                <div>
+                    <div class="assumption-label">Report Type</div>
+                    <div class="assumption-value">Baseline Simulation ({{ baseline_result.simulation_horizon }} days)</div>
+                </div>
+                <div>
+                    <div class="assumption-label">Total Products</div>
+                    <div class="assumption-value">{{ total_products }}</div>
+                </div>
+                <div>
+                    <div class="assumption-label">Total Units in Inventory</div>
+                    <div class="assumption-value">{{ total_units|number }}</div>
+                </div>
+                <div>
+                    <div class="assumption-label">Inventory Value (at Cost)</div>
+                    <div class="assumption-value">{{ inventory_value|currency }}</div>
+                </div>
+                <div>
+                    <div class="assumption-label">Observed Revenue (30 days)</div>
+                    <div class="assumption-value">{{ financials.revenue|currency }}</div>
+                </div>
+                <div>
+                    <div class="assumption-label">Observed Gross Profit (30 days)</div>
+                    <div class="assumption-value">{{ financials.gross_profit|currency }}</div>
+                </div>
+                <div>
+                    <div class="assumption-label">Data Source</div>
+                    <div class="assumption-value">Demo Dataset (Indian Grocery Store)</div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Scenario Assumptions -->
+        <section class="section">
+            <h2 class="section-title">Simulation Assumptions</h2>
+            <div class="assumptions-grid">
+                <div class="assumption">
+                    <div class="assumption-label">Horizon</div>
+                    <div class="assumption-value">{{ baseline_result.simulation_horizon }} days</div>
+                </div>
+                <div class="assumption">
+                    <div class="assumption-label">Demand Multiplier</div>
+                    <div class="assumption-value">{{ baseline_result.assumptions.demand_multiplier }}x</div>
+                </div>
+                <div class="assumption">
+                    <div class="assumption-label">Lead Time Multiplier</div>
+                    <div class="assumption-value">{{ baseline_result.assumptions.lead_time_multiplier }}x</div>
+                </div>
+                <div class="assumption">
+                    <div class="assumption-label">Selling Price Multiplier</div>
+                    <div class="assumption-value">{{ baseline_result.assumptions.selling_price_multiplier }}x</div>
+                </div>
+                <div class="assumption">
+                    <div class="assumption-label">Purchase Cost Multiplier</div>
+                    <div class="assumption-value">{{ baseline_result.assumptions.purchase_cost_multiplier }}x</div>
+                </div>
+                <div class="assumption">
+                    <div class="assumption-label">Safety Stock Multiplier</div>
+                    <div class="assumption-value">{{ baseline_result.assumptions.safety_stock_multiplier }}x</div>
+                </div>
+                <div class="assumption">
+                    <div class="assumption-label">Reorder Point Multiplier</div>
+                    <div class="assumption-value">{{ baseline_result.assumptions.reorder_point_multiplier }}x</div>
+                </div>
+                <div class="assumption">
+                    <div class="assumption-label">Order Qty Multiplier</div>
+                    <div class="assumption-value">{{ baseline_result.assumptions.order_quantity_multiplier }}x</div>
+                </div>
+                <div class="assumption">
+                    <div class="assumption-label">Demand Mode</div>
+                    <div class="assumption-value">{{ baseline_result.assumptions.demand_mode }}</div>
+                </div>
+                <div class="assumption">
+                    <div class="assumption-label">Price Elasticity</div>
+                    <div class="assumption-value">{{ baseline_result.assumptions.price_elasticity }}</div>
+                </div>
+                <div class="assumption">
+                    <div class="assumption-label">Methodology</div>
+                    <div class="assumption-value">Deterministic Daily Event Loop v{{ methodology_version }}</div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Key Results -->
+        <section class="section">
+            <h2 class="section-title">Key Simulation Results</h2>
+            <div class="kpi-grid">
+                <div class="kpi">
+                    <div class="kpi-label">Total Revenue</div>
+                    <div class="kpi-value">{{ baseline_result.total_revenue|currency }}</div>
+                </div>
+                <div class="kpi">
+                    <div class="kpi-label">COGS</div>
+                    <div class="kpi-value cost">{{ baseline_result.total_cogs|currency }}</div>
+                </div>
+                <div class="kpi">
+                    <div class="kpi-label">Gross Profit</div>
+                    <div class="kpi-value profit">{{ baseline_result.gross_profit|currency }}</div>
+                </div>
+                <div class="kpi">
+                    <div class="kpi-label">Gross Margin</div>
+                    <div class="kpi-value profit">{{ (baseline_result.gross_profit / baseline_result.total_revenue * 100)|round(1) if baseline_result.total_revenue > 0 else 0 }}%</div>
+                </div>
+                <div class="kpi">
+                    <div class="kpi-label">Purchasing Expenditure</div>
+                    <div class="kpi-value">{{ baseline_result.purchasing_expenditure|currency }}</div>
+                </div>
+                <div class="kpi">
+                    <div class="kpi-label">Ending Stock</div>
+                    <div class="kpi-value">{{ baseline_result.ending_stock|number }} units</div>
+                </div>
+                <div class="kpi">
+                    <div class="kpi-label">Ending Inventory Value</div>
+                    <div class="kpi-value">{{ baseline_result.ending_inventory_value|currency }}</div>
+                </div>
+                <div class="kpi">
+                    <div class="kpi-label">Stockout Days</div>
+                    <div class="kpi-value">{{ baseline_result.stockout_days }}</div>
+                </div>
+                <div class="kpi">
+                    <div class="kpi-label">Unmet Demand</div>
+                    <div class="kpi-value">{{ baseline_result.unmet_demand_units|number }} units</div>
+                </div>
+                <div class="kpi">
+                    <div class="kpi-label">Fulfillment Rate</div>
+                    <div class="kpi-value">{{ (baseline_result.demand_fulfillment_rate * 100)|round(1) }}%</div>
+                </div>
+                <div class="kpi">
+                    <div class="kpi-label">Peak Funding Required</div>
+                    <div class="kpi-value">{{ baseline_result.peak_funding_requirement|currency }}</div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Charts -->
+        <section class="section">
+            <h2 class="section-title">Charts</h2>
+            <div class="chart-container">
+                <canvas id="printSalesChart"></canvas>
+            </div>
+            <div class="chart-container">
+                <canvas id="printInventoryChart"></canvas>
+            </div>
+        </section>
+
+        <!-- Product-Level Results -->
+        <section class="section">
+            <h2 class="section-title">Product-Level Results (Top 15 by Revenue)</h2>
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Product</th>
+                        <th class="numeric">Opening</th>
+                        <th class="numeric">Demand</th>
+                        <th class="numeric">Sold</th>
+                        <th class="numeric">Unmet</th>
+                        <th class="numeric">Ending</th>
+                        <th class="numeric">Revenue</th>
+                        <th class="numeric">COGS</th>
+                        <th class="numeric">Profit</th>
+                        <th class="numeric">Stockout Days</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% set productResults = baseline_result.product_results %}
+                    {% if productResults %}
+                        {% set sortedProducts = productResults.values()|list|sort(attribute='total_revenue', reverse=true) %}
+                        {% for presult in sortedProducts[:15] %}
+                        <tr>
+                            <td><strong>{{ presult.product_id }}</strong><br><small>{{ presult.name }}</small></td>
+                            <td class="numeric">{{ (presult.ending_stock + presult.total_sold)|number }}</td>
+                            <td class="numeric">{{ (presult.avg_daily_demand * baseline_result.simulation_horizon)|round|int }}</td>
+                            <td class="numeric">{{ presult.total_sold|number }}</td>
+                            <td class="numeric {% if presult.total_unmet > 0 %}negative{% endif %}">{{ presult.total_unmet|number }}</td>
+                            <td class="numeric">{{ presult.ending_stock|number }}</td>
+                            <td class="numeric">{{ presult.total_revenue|currency }}</td>
+                            <td class="numeric">{{ presult.total_cogs|currency }}</td>
+                            <td class="numeric {% if presult.gross_profit >= 0 %}profit{% else %}negative{% endif %}">{{ presult.gross_profit|currency }}</td>
+                            <td class="numeric">{{ presult.stockout_days }}</td>
+                        </tr>
+                        {% endfor %}
+                    {% endif %}
+                </tbody>
+            </table>
+        </section>
+
+        <!-- Footer -->
+        <footer class="footer">
+            <p>Generated by FlowTwin — AI-Powered Digital Twin for Small Businesses</p>
+            <p>Methodology: Deterministic simulation with lost-sales assumption. Daily event order: receive orders → determine demand → fulfill → calculate financials → evaluate reorder → schedule orders.</p>
+            <p>This report is for decision support only. Not a guarantee of future performance.</p>
+        </footer>
+    </div>
+
+    <script>
+        // Sales Chart
+        const dailySales = {{ baseline_result.daily_results|tojson }};
+        if (dailySales && dailySales.length > 0) {
+            new Chart(document.getElementById('printSalesChart'), {
+                type: 'line',
+                data: {
+                    labels: dailySales.map(d => d.date.substring(5)),
+                    datasets: [
+                        { label: 'Revenue (₹)', data: dailySales.map(d => d.total_revenue), borderColor: '#10b981', backgroundColor: 'rgba(16,185,129,0.1)', fill: true, tension: 0.3, pointRadius: 0 },
+                        { label: 'Gross Profit (₹)', data: dailySales.map(d => d.gross_profit), borderColor: '#06d6a0', backgroundColor: 'rgba(6,214,160,0.1)', fill: true, tension: 0.3, pointRadius: 0 },
+                        { label: 'Unmet Demand', data: dailySales.map(d => d.total_unmet), borderColor: '#ef4444', backgroundColor: 'rgba(239,68,68,0.1)', fill: true, tension: 0.3, pointRadius: 0, yAxisID: 'y1' },
+                    ]
+                },
+                options: {
+                    responsive: true, maintainAspectRatio: false,
+                    plugins: { legend: { display: true, labels: { font: { size: 10 } } } },
+                    scales: {
+                        y: { beginAtZero: true, title: { display: true, text: '₹', font: { size: 10 } }, ticks: { font: { size: 9 }, callback: v => '₹' + v.toLocaleString() } },
+                        y1: { beginAtZero: true, position: 'right', title: { display: true, text: 'Units', font: { size: 10 } }, grid: { drawOnChartArea: false }, ticks: { font: { size: 9 } } },
+                        x: { ticks: { font: { size: 9 } } },
+                    }
+                }
+            });
+        }
+
+        // Inventory Chart
+        const productResults = {{ baseline_result.product_results|tojson }};
+        if (productResults) {
+            const products = Object.values(productResults).sort((a, b) => b.total_revenue - a.total_revenue).slice(0, 10);
+            new Chart(document.getElementById('printInventoryChart'), {
+                type: 'bar',
+                data: {
+                    labels: products.map(p => p.name.length > 20 ? p.name.substring(0,20)+'…' : p.name),
+                    datasets: [
+                        { label: 'Revenue (₹)', data: products.map(p => p.total_revenue), backgroundColor: 'rgba(16,185,129,0.7)', borderColor: '#10b981', borderWidth: 1 },
+                        { label: 'Profit (₹)', data: products.map(p => p.gross_profit), backgroundColor: 'rgba(6,214,160,0.7)', borderColor: '#06d6a0', borderWidth: 1 },
+                    ]
+                },
+                options: {
+                    indexAxis: 'y', responsive: true, maintainAspectRatio: false,
+                    plugins: { legend: { display: true, labels: { font: { size: 10 } } } },
+                    scales: {
+                        x: { beginAtZero: true, ticks: { font: { size: 9 }, callback: v => '₹' + v.toLocaleString() } },
+                        y: { ticks: { font: { size: 9 } } },
+                    }
+                }
+            });
+        }
+    </script>
+</body>
+</html>
