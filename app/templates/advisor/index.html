@@ -5,9 +5,9 @@
 {% block page_title %}AI Business Advisor{% endblock %}
 
 {% block content %}
-<div style="display: grid; grid-template-columns: 1fr 400px; gap: var(--space-6);">
+<div class="advisor-layout">
   <!-- Chat Panel -->
-  <section class="card" style="display: flex; flex-direction: column; height: calc(100vh - var(--topbar-height) - var(--space-8));" aria-labelledby="advisorTitle">
+  <section class="card advisor-chat-panel" aria-labelledby="advisorTitle">
     <header class="card-header">
       <h2 class="card-title" id="advisorTitle">AI Business Advisor</h2>
       <div class="card-subtitle">
@@ -44,7 +44,7 @@
                 <li>"Which strategy best matches my objective of maximizing profit?"</li>
               </ul>
               <p style="font-size: var(--font-size-xs); color: var(--color-text-muted); margin-top: var(--space-2);">
-                I use the actual simulation results from your baseline scenario. All metrics are calculated, not estimated.
+                Calculated metrics come from the baseline simulation and its listed assumptions. Recommendations are suggestions; simulated outcomes are not guaranteed.
               </p>
               {% if advisor_provider == 'openai' %}
               <p style="font-size: var(--font-size-xs); color: var(--color-text-muted); margin-top: var(--space-2);">
@@ -71,9 +71,9 @@
 
       <!-- Input Area -->
       <div style="padding: var(--space-4) var(--space-6); border-top: 1px solid var(--color-border-subtle);">
-        <form id="chatForm" style="display: flex; gap: var(--space-3);">
-          <input type="text" id="chatInput" name="question" class="form-input" style="flex: 1;" placeholder="Ask about simulation results, risks, trade-offs..." autocomplete="off">
-          <button type="submit" class="btn btn-primary" id="sendBtn">
+        <form id="chatForm" class="advisor-chat-form">
+          <input type="text" id="chatInput" name="question" class="form-input" placeholder="Ask about simulation results, risks, trade-offs..." autocomplete="off" aria-label="Ask the business advisor">
+          <button type="submit" class="btn btn-primary" id="sendBtn" aria-label="Send question">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <line x1="22" y1="2" x2="11" y2="13"/>
               <polygon points="22 2 15 22 11 13 2 9 22 2"/>
@@ -85,12 +85,13 @@
   </section>
 
   <!-- Context Panel -->
-  <section class="card" style="position: sticky; top: calc(var(--topbar-height) + var(--space-6)); max-height: calc(100vh - var(--topbar-height) - var(--space-8)); overflow-y: auto;" aria-labelledby="contextTitle">
+  <section class="card advisor-context-panel" aria-labelledby="contextTitle">
     <header class="card-header">
       <h2 class="card-title" id="contextTitle">Simulation Context</h2>
       <div class="card-subtitle">Baseline scenario metrics</div>
     </header>
     <div class="card-body">
+      {% if baseline_result %}
       <!-- Key Metrics -->
       <div class="kpi-grid" style="margin-bottom: var(--space-6);">
         <div class="kpi-card">
@@ -187,8 +188,14 @@
       </div>
 
       <div style="margin-top: var(--space-4); padding: var(--space-3); background: var(--color-info-bg); border-radius: var(--radius-md); border: 1px solid rgba(59, 130, 246, 0.3); font-size: var(--font-size-xs); color: var(--color-info);">
-        <strong>Note:</strong> All responses are based on the baseline simulation results shown above. The advisor does not independently calculate metrics — it explains the computed results.
+        <strong>Note:</strong> Supporting metrics are calculated from this baseline run. The advisor does not claim alternative scenarios were run; recommendations and assumptions are not guaranteed outcomes.
       </div>
+      {% else %}
+      <div role="status" style="padding: var(--space-4); background: var(--color-warning-bg); border-radius: var(--radius-md); color: var(--color-text-secondary);">
+        <strong>No baseline simulation is available.</strong>
+        <p style="margin-top: var(--space-2);">Add valid product data before requesting simulation-based advice. No metrics or alternative results are inferred.</p>
+      </div>
+      {% endif %}
     </div>
   </section>
 </div>
@@ -203,10 +210,12 @@ document.addEventListener('DOMContentLoaded', function() {
   const sendBtn = document.getElementById('sendBtn');
   const chatMessages = document.getElementById('chatMessages');
   const quickQuestions = document.querySelectorAll('.quick-question');
+  let requestInProgress = false;
 
   // Quick question buttons
   quickQuestions.forEach(btn => {
     btn.addEventListener('click', () => {
+      if (requestInProgress) return;
       chatInput.value = btn.dataset.question;
       chatForm.dispatchEvent(new Event('submit'));
     });
@@ -215,15 +224,18 @@ document.addEventListener('DOMContentLoaded', function() {
   // Form submission
   chatForm.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (requestInProgress) return;
 
     const question = chatInput.value.trim();
     if (!question) return;
+    requestInProgress = true;
 
     // Add user message
     addMessage('user', question);
     chatInput.value = '';
     chatInput.disabled = true;
     sendBtn.disabled = true;
+    quickQuestions.forEach(button => { button.disabled = true; });
 
     // Show typing indicator
     const typingId = showTypingIndicator();
@@ -238,7 +250,12 @@ document.addEventListener('DOMContentLoaded', function() {
         body: JSON.stringify({ question: question }),
       });
 
-      const data = await response.json();
+      let data;
+      try {
+        data = await response.json();
+      } catch {
+        throw new Error('The advisor returned an unreadable response. Please try again.');
+      }
 
       if (!response.ok) {
         throw new Error(data.error || 'Request failed');
@@ -250,8 +267,10 @@ document.addEventListener('DOMContentLoaded', function() {
       removeTypingIndicator(typingId);
       addMessage('assistant', { error: true, message: 'Error: ' + error.message });
     } finally {
+      requestInProgress = false;
       chatInput.disabled = false;
       sendBtn.disabled = false;
+      quickQuestions.forEach(button => { button.disabled = false; });
       chatInput.focus();
     }
   });

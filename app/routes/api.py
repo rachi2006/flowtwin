@@ -1,5 +1,7 @@
 """API routes for FlowTwin - JSON endpoints for frontend interactions."""
 
+from datetime import datetime
+
 from flask import Blueprint, jsonify, request
 from flask_login import login_required
 
@@ -116,6 +118,7 @@ def inventory_products():
     category = request.args.get('category')
     supplier = request.args.get('supplier')
     risk = request.args.get('risk')
+    below_reorder = request.args.get('below_reorder') == '1'
     search = request.args.get('search', '').lower()
 
     filtered = enriched_products
@@ -125,6 +128,10 @@ def inventory_products():
         filtered = [p for p in filtered if p['supplier_id'] == supplier]
     if risk:
         filtered = [p for p in filtered if p['risk_status'] == risk]
+    if below_reorder:
+        filtered = [
+            p for p in filtered if p['current_stock'] <= p['reorder_point']
+        ]
     if search:
         filtered = [p for p in filtered if
             search in p['product_id'].lower() or
@@ -219,6 +226,7 @@ def api_compare_scenarios():
 
     engine = SimulationEngine()
     results = []
+    start_date = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
 
     for index, (name, assumptions) in enumerate(prepared_scenarios, start=1):
         try:
@@ -228,6 +236,7 @@ def api_compare_scenarios():
                 purchase_orders=purchase_orders,
                 sales_records=sales_records,
                 assumptions=assumptions,
+                start_date=start_date,
             )
             results.append({
                 'name': name,

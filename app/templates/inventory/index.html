@@ -51,6 +51,11 @@
         </select>
       </div>
 
+      <label class="form-group" style="margin-bottom: 0; display: flex; align-items: center; gap: var(--space-2);">
+        <input type="checkbox" name="below_reorder" value="1" {% if current_filters.below_reorder %}checked{% endif %}>
+        Below reorder point
+      </label>
+
       <div style="display: flex; gap: var(--space-2);">
         <button type="submit" class="btn btn-primary">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -69,12 +74,12 @@
 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--space-4); flex-wrap: wrap; gap: var(--space-3);">
   <div>
     <strong>{{ pagination.start }}–{{ pagination.end }}</strong> of <strong>{{ pagination.total }}</strong> products
-    {% if current_filters.search or current_filters.category or current_filters.supplier or current_filters.risk %}
+    {% if current_filters.search or current_filters.category or current_filters.supplier or current_filters.risk or current_filters.below_reorder %}
     (filtered)
     {% endif %}
   </div>
   <div style="display: flex; gap: var(--space-2);">
-    <a href="{{ url_for('import_data.download_template', entity_type='products') }}" class="btn btn-secondary btn-sm">
+    <a href="{{ url_for('reports.export_inventory') }}" class="btn btn-secondary btn-sm">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
         <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
         <polyline points="17 8 12 3 7 8"/>
@@ -86,7 +91,7 @@
 </div>
 
 <!-- Products Table -->
-<section class="card" aria-labelledby="productsTableTitle">
+<section class="card" aria-label="Products list">
   <div class="card-body" style="padding: 0;">
     {% if products %}
     <div class="table-container">
@@ -146,13 +151,13 @@
     {% if pagination.total_pages > 1 %}
     <div class="card-footer">
       <div class="pagination">
-        <a href="{{ url_for('inventory.index', category=current_filters.category, supplier=current_filters.supplier, risk=current_filters.risk, search=current_filters.search, page=1) }}" class="pagination-btn" {% if pagination.page == 1 %}disabled{% endif %} aria-label="First page">
+        <a href="{{ url_for('inventory.index', category=current_filters.category, supplier=current_filters.supplier, risk=current_filters.risk, below_reorder='1' if current_filters.below_reorder else '', search=current_filters.search, page=1) }}" class="pagination-btn" {% if pagination.page == 1 %}aria-disabled="true" tabindex="-1"{% endif %} aria-label="First page">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <polyline points="15 18 9 12 15 6"/>
             <polyline points="15 18 9 12 15 6"/>
           </svg>
         </a>
-        <a href="{{ url_for('inventory.index', category=current_filters.category, supplier=current_filters.supplier, risk=current_filters.risk, search=current_filters.search, page=pagination.page - 1) }}" class="pagination-btn" {% if pagination.page == 1 %}disabled{% endif %} aria-label="Previous page">
+        <a href="{{ url_for('inventory.index', category=current_filters.category, supplier=current_filters.supplier, risk=current_filters.risk, below_reorder='1' if current_filters.below_reorder else '', search=current_filters.search, page=pagination.page - 1) }}" class="pagination-btn" {% if pagination.page == 1 %}aria-disabled="true" tabindex="-1"{% endif %} aria-label="Previous page">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <polyline points="15 18 9 12 15 6"/>
           </svg>
@@ -160,12 +165,12 @@
 
         <span class="pagination-info">Page {{ pagination.page }} of {{ pagination.total_pages }}</span>
 
-        <a href="{{ url_for('inventory.index', category=current_filters.category, supplier=current_filters.supplier, risk=current_filters.risk, search=current_filters.search, page=pagination.page + 1) }}" class="pagination-btn" {% if pagination.page == pagination.total_pages %}disabled{% endif %} aria-label="Next page">
+        <a href="{{ url_for('inventory.index', category=current_filters.category, supplier=current_filters.supplier, risk=current_filters.risk, below_reorder='1' if current_filters.below_reorder else '', search=current_filters.search, page=pagination.page + 1) }}" class="pagination-btn" {% if pagination.page == pagination.total_pages %}aria-disabled="true" tabindex="-1"{% endif %} aria-label="Next page">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <polyline points="9 18 15 12 9 6"/>
           </svg>
         </a>
-        <a href="{{ url_for('inventory.index', category=current_filters.category, supplier=current_filters.supplier, risk=current_filters.risk, search=current_filters.search, page=pagination.total_pages) }}" class="pagination-btn" {% if pagination.page == pagination.total_pages %}disabled{% endif %} aria-label="Last page">
+        <a href="{{ url_for('inventory.index', category=current_filters.category, supplier=current_filters.supplier, risk=current_filters.risk, below_reorder='1' if current_filters.below_reorder else '', search=current_filters.search, page=pagination.total_pages) }}" class="pagination-btn" {% if pagination.page == pagination.total_pages %}aria-disabled="true" tabindex="-1"{% endif %} aria-label="Last page">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <polyline points="9 18 15 12 9 6"/>
             <polyline points="9 18 15 12 9 6"/>

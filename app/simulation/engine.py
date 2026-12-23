@@ -5,7 +5,6 @@ from typing import Dict, List, Any, Optional
 from datetime import date, datetime, timedelta, timezone
 from copy import deepcopy
 import math
-import uuid
 
 from app.models.scenario import ScenarioAssumptions, SimulationResult
 from app.models.product import Product
@@ -602,7 +601,7 @@ class SimulationEngine:
                     # Create new purchase order
                     arrival_day = day + state.adjusted_lead_time
                     new_po = SimPurchaseOrder(
-                        order_id=f"SIM-{uuid.uuid4().hex[:8]}",
+                        order_id=f"SIM-{day}-{pid}",
                         supplier_id=state.supplier_id,
                         product_id=pid,
                         quantity=order_qty,
@@ -737,6 +736,12 @@ class SimulationEngine:
         start_date: Optional[datetime] = None,
     ) -> List[SimulationResult]:
         """Run multiple scenarios for comparison."""
+        if start_date is None:
+            start_date = datetime.now()
+        start_date = datetime.combine(
+            _calendar_date(start_date, 'Simulation start date'),
+            datetime.min.time(),
+        )
         results = []
         for assumptions in scenarios:
             result = self.run_simulation(

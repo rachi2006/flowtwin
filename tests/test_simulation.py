@@ -111,6 +111,44 @@ class TestSimulationEngine:
         assert product_result['total_cogs'] == 6000.0
         assert product_result['gross_profit'] == 1500.0
 
+    def test_same_inputs_and_start_date_produce_repeatable_results(self):
+        inputs = {
+            'products': self.products,
+            'suppliers': self.suppliers,
+            'purchase_orders': [],
+            'sales_records': [],
+            'assumptions': ScenarioAssumptions(horizon_days=12),
+            'start_date': datetime(2025, 1, 1),
+        }
+
+        first = self.engine.run_simulation(**inputs).to_dict()
+        repeated = self.engine.run_simulation(**inputs).to_dict()
+
+        first.pop('run_at')
+        repeated.pop('run_at')
+        assert first == repeated
+
+    def test_changing_demand_assumption_changes_simulation_results(self):
+        fixed_inputs = {
+            'products': self.products,
+            'suppliers': self.suppliers,
+            'purchase_orders': [],
+            'sales_records': [],
+            'start_date': datetime(2025, 1, 1),
+        }
+
+        baseline = self.engine.run_simulation(
+            **fixed_inputs,
+            assumptions=ScenarioAssumptions(horizon_days=5),
+        )
+        higher_demand = self.engine.run_simulation(
+            **fixed_inputs,
+            assumptions=ScenarioAssumptions(horizon_days=5, demand_multiplier=2.0),
+        )
+
+        assert higher_demand.total_demand != baseline.total_demand
+        assert higher_demand.total_revenue != baseline.total_revenue
+
     def test_twelve_day_simulation_worked_example(self):
         """Test the 12-day worked acceptance example.
 

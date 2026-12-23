@@ -71,7 +71,7 @@
           <polyline points="23 4 23 10 17 10"/>
           <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
         </svg>
-        <span>Updated {{ last_updated.strftime('%H:%M') }}</span>
+        <span>Snapshot at {{ last_updated.strftime('%H:%M') }}</span>
       </div>
     </div>
   </article>
@@ -137,7 +137,7 @@
       <div class="kpi-label">Products to reorder</div>
       <div class="kpi-value">{{ below_reorder_count }}</div>
       <div class="kpi-change {% if below_reorder_count > 0 %}negative{% else %}positive{% endif %}">
-        <a href="{{ url_for('inventory.index', risk='critical') }}" style="color: inherit; text-decoration: underline;">View products</a>
+        <a href="{{ url_for('inventory.index', below_reorder=1) }}" style="color: inherit; text-decoration: underline;">View products</a>
       </div>
     </div>
   </article>
@@ -170,7 +170,7 @@
     </header>
     <div class="card-body">
       <div class="chart-container" style="height: 320px;">
-        <canvas id="dailySalesChart"></canvas>
+        <canvas id="dailySalesChart" role="img" aria-label="Daily sales, stock cost, and gross profit for the last 30 days"></canvas>
       </div>
     </div>
   </section>
@@ -183,7 +183,7 @@
     </header>
     <div class="card-body">
       <div class="chart-container" style="height: 320px;">
-        <canvas id="inventoryChart"></canvas>
+        <canvas id="inventoryChart" role="img" aria-label="Top products by current inventory value at purchase cost"></canvas>
       </div>
     </div>
   </section>
@@ -199,7 +199,7 @@
     </header>
     <div class="card-body">
       <div class="chart-container" style="height: 280px;">
-        <canvas id="categoryChart"></canvas>
+        <canvas id="categoryChart" role="img" aria-label="Inventory value by product category"></canvas>
       </div>
     </div>
   </section>
@@ -212,7 +212,7 @@
     </header>
     <div class="card-body">
       <div class="chart-container" style="height: 280px;">
-        <canvas id="riskChart"></canvas>
+        <canvas id="riskChart" role="img" aria-label="Current product counts by stock risk status"></canvas>
       </div>
     </div>
   </section>
@@ -234,9 +234,9 @@
             <tr>
               <th>Order ID</th>
               <th>Supplier</th>
-              <th>Expected</th>
-              <th>Items</th>
-              <th class="numeric">Value</th>
+              <th data-sort="false">Expected</th>
+              <th data-type="numeric">Items</th>
+              <th class="numeric" data-type="numeric">Value</th>
               <th>Status</th>
             </tr>
           </thead>
@@ -267,11 +267,11 @@
     </div>
   </section>
 
-  <!-- Recent Scenarios -->
+  <!-- Recent Saved Scenarios -->
   <section class="card" aria-labelledby="scenariosTitle">
     <header class="card-header">
-      <h2 class="card-title" id="scenariosTitle">Recent Scenarios</h2>
-      <div class="card-subtitle">Last simulation runs</div>
+      <h2 class="card-title" id="scenariosTitle">Recent Saved Scenarios</h2>
+      <div class="card-subtitle">Last completed saved runs</div>
     </header>
     <div class="card-body" style="padding: 0;">
       {% if recent_scenarios %}
@@ -280,11 +280,11 @@
           <thead>
             <tr>
               <th>Scenario</th>
-              <th>Horizon</th>
-              <th>Gross Profit</th>
-              <th>Fulfillment</th>
+              <th data-type="numeric">Horizon</th>
+              <th data-type="numeric">Gross Profit</th>
+              <th data-type="numeric">Fulfillment</th>
               <th>Status</th>
-              <th>Run At</th>
+              <th data-type="date">Run At</th>
             </tr>
           </thead>
           <tbody>
@@ -294,11 +294,12 @@
                 <strong>{{ sc.name }}</strong>
                 {% if sc.is_baseline %}<span class="badge badge-success" style="margin-left: var(--space-2); font-size: var(--font-size-xs);">Baseline</span>{% endif %}
               </td>
-              <td>{{ sc.horizon_days }} days</td>
-              <td>{{ sc.gross_profit|currency }}</td>
-              <td>{{ (sc.demand_fulfillment_rate * 100)|round(1) }}%</td>
+              <td>{{ sc.result.simulation_horizon }} days</td>
+              <td>{{ sc.result.gross_profit|currency }}</td>
+              <td>{{ (sc.result.demand_fulfillment_rate * 100)|round(1) }}%</td>
               <td><span class="badge badge-{{ sc.status }}">{{ sc.status.title() }}</span></td>
-              <td>{{ sc.run_at.strftime('%b %d %H:%M') }}</td>
+              {% set scenario_time = sc.run_at or sc.updated_at %}
+              <td data-sort-value="{{ scenario_time.isoformat() }}">{{ scenario_time.strftime('%b %d %H:%M') }}</td>
             </tr>
             {% endfor %}
           </tbody>
@@ -310,7 +311,7 @@
           <rect x="3" y="3" width="18" height="18" rx="2"/>
           <path d="M9 9h6v6H9z"/>
         </svg>
-        <p class="empty-state-text">No scenarios run yet</p>
+        <p class="empty-state-text">No scenarios have been saved yet</p>
         <a href="{{ url_for('simulation.index') }}" class="btn btn-primary btn-sm">Run First Simulation</a>
       </div>
       {% endif %}

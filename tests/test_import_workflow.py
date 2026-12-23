@@ -6,11 +6,13 @@ from types import SimpleNamespace
 
 import pytest
 from bson import ObjectId
+from flask_login import login_user
 from pymongo.errors import DuplicateKeyError
 
 from app.models.user import User
 from app.routes import import_data as import_data_module
 from app.services import business_data as business_data_module
+from app.services.demo_data import DemoDataService
 
 
 class MemoryCollection:
@@ -51,6 +53,11 @@ class MemoryCollection:
             raise DuplicateKeyError('duplicate key')
         self.documents.append(deepcopy(document))
         return SimpleNamespace(inserted_id=document['_id'])
+
+    def insert_many(self, documents):
+        for document in documents:
+            self.insert_one(document)
+        return SimpleNamespace(inserted_ids=[document['_id'] for document in documents])
 
     def update_one(self, query, update):
         for document in self.documents:
@@ -158,6 +165,34 @@ def import_context(app, monkeypatch):
         yield client, database, user, business_id
 
 
+@pytest.fixture
+def demo_seed_context(app, monkeypatch):
+    database = MemoryDatabase()
+    user = User(
+        email='demo@example.test',
+        password='unused-password',
+        name='Demo User',
+        _id=ObjectId(),
+    )
+    app.config['DEMO_MODE_ENABLED'] = True
+    monkeypatch.setattr(
+        import_data_module,
+        'mongo',
+        SimpleNamespace(db=database),
+    )
+    monkeypatch.setattr(app.login_manager, '_user_callback', lambda _: user)
+    monkeypatch.setattr(
+        business_data_module.BusinessDataService,
+        'is_demo_session',
+        staticmethod(lambda: True),
+    )
+    with app.test_client() as client:
+        with client.session_transaction() as session:
+            session['_user_id'] = str(user.get_id())
+            session['_fresh'] = True
+        yield client, database
+
+
 @pytest.mark.parametrize(
     ('entity_type', 'filename', 'csv_content', 'collection_name'),
     [
@@ -248,6 +283,89 @@ def test_invalid_rows_do_not_save_any_records(import_context):
     assert not database.import_batches.documents
 
 
+def test_mixed_valid_and_invalid_rows_do_not_create_partial_import(import_context):
+    client, database, _, business_id = import_context
+    response = client.post(
+        '/import/confirm',
+        data={
+            'entity_type': 'products',
+            'file': (
+                BytesIO(
+                    b'product_id,name,category,supplier_id,unit_purchase_cost,selling_price,current_stock,reorder_point\n'
+                    b'PROD002,Valid Product,Food,SUP001,10,15,20,5\n'
+                    b'PROD003,Invalid Product,Food,SUP001,10,15,1.5,5\n'
+                ),
+                'products.csv',
+            ),
+        },
+        content_type='multipart/form-data',
+    )
+
+    assert response.status_code == 422
+    assert response.json['accepted'] == 1
+    assert response.json['rejected'] == 1
+    assert any(error['row'] == 3 and error['field'] == 'current_stock'
+               for error in response.json['errors'])
+    assert not [
+        document for document in database.products.documents
+        if document.get('business_id') == business_id
+        and document.get('product_id') in {'PROD002', 'PROD003'}
+    ]
+    assert not database.import_batches.documents
+
+
+@pytest.mark.parametrize(
+    ('content', 'expected_error'),
+    [
+        (b'', 'empty'),
+        (b'supplier_id,name\nSUP002,"unfinished', 'malformed'),
+    ],
+)
+def test_fatal_file_errors_are_reported_without_reserving_import(
+    import_context, content, expected_error
+):
+    client, database, _, _ = import_context
+    response = client.post(
+        '/import/confirm',
+        data={
+            'entity_type': 'suppliers',
+            'file': (BytesIO(content), 'suppliers.csv'),
+        },
+        content_type='multipart/form-data',
+    )
+
+    assert response.status_code == 400
+    assert expected_error in response.json['fatal_error'].lower()
+    assert 'No data was changed.' in response.json['error']
+    assert not database.import_batches.documents
+    assert not database.suppliers.documents[1:]
+
+
+def test_oversized_import_file_is_rejected_before_reading_or_saving(
+    app, import_context, monkeypatch
+):
+    client, database, _, business_id = import_context
+    monkeypatch.setitem(app.config, 'MAX_IMPORT_FILE_SIZE', 32)
+    response = client.post(
+        '/import/confirm',
+        data={
+            'entity_type': 'suppliers',
+            'file': (BytesIO(b'supplier_id,name\n' + (b'x' * 64)), 'suppliers.csv'),
+        },
+        content_type='multipart/form-data',
+    )
+
+    assert response.status_code == 400
+    assert 'maximum import file size' in response.json['error'].lower()
+    assert 'No data was changed.' in response.json['error']
+    assert not database.import_batches.documents
+    assert not [
+        document for document in database.suppliers.documents
+        if document.get('business_id') == business_id
+        and document.get('supplier_id') == 'SUP002'
+    ]
+
+
 def test_duplicate_submission_is_rejected_without_writing_twice(import_context):
     client, database, _, business_id = import_context
     source = (
@@ -271,6 +389,136 @@ def test_duplicate_submission_is_rejected_without_writing_twice(import_context):
         document for document in database.products.documents
         if document.get('business_id') == business_id and document.get('product_id') == 'PROD002'
     ]) == 1
+
+
+def test_demo_seed_is_business_scoped_and_repeatable(demo_seed_context):
+    client, database = demo_seed_context
+    real_business_id = ObjectId()
+    database.businesses.documents.append({
+        '_id': real_business_id,
+        'name': 'Real Business',
+        'slug': 'real-business',
+        'owner_id': ObjectId(),
+        'is_demo': False,
+        'is_active': True,
+    })
+    collection_names = ('suppliers', 'products', 'sales_records', 'purchase_orders')
+    for collection_name in collection_names:
+        database[collection_name].documents.append({
+            '_id': ObjectId(),
+            'business_id': real_business_id,
+            'sentinel': f'keep-{collection_name}',
+        })
+    original_real_records = {
+        collection_name: deepcopy(database[collection_name].documents)
+        for collection_name in collection_names
+    }
+
+    first = client.post('/import/demo/load')
+
+    assert first.status_code == 302
+    demo_business = database.businesses.find_one({
+        'slug': DemoDataService.BUSINESS_SLUG,
+    })
+    assert demo_business['is_demo'] is True
+    assert demo_business['owner_id'] is None
+    demo_business_id = demo_business['_id']
+    first_business_snapshot = deepcopy(database.businesses.documents)
+    first_snapshot = {}
+    for collection_name in collection_names:
+        documents = database[collection_name].documents
+        assert [
+            document for document in documents
+            if document['business_id'] == real_business_id
+        ] == original_real_records[collection_name]
+        demo_records = [
+            document for document in documents
+            if document['business_id'] == demo_business_id
+        ]
+        assert demo_records
+        first_snapshot[collection_name] = deepcopy(documents)
+
+    second = client.post('/import/demo/load')
+
+    assert second.status_code == 302
+    assert database.businesses.documents == first_business_snapshot
+    for collection_name in collection_names:
+        assert database[collection_name].documents == first_snapshot[collection_name]
+
+
+def test_demo_seed_refuses_a_real_business_using_reserved_demo_slug(demo_seed_context):
+    client, database = demo_seed_context
+    real_business_id = ObjectId()
+    database.businesses.documents.append({
+        '_id': real_business_id,
+        'name': 'Real Business',
+        'slug': DemoDataService.BUSINESS_SLUG,
+        'owner_id': ObjectId(),
+        'is_demo': False,
+        'is_active': True,
+    })
+
+    response = client.post('/import/demo/load')
+
+    assert response.status_code == 302
+    assert len(database.businesses.documents) == 1
+    for collection_name in ('suppliers', 'products', 'sales_records', 'purchase_orders'):
+        assert database[collection_name].documents == []
+    with client.session_transaction() as session:
+        assert any(
+            'No data was changed.' in message
+            for _, message in session['_flashes']
+        )
+
+
+def test_real_business_session_cannot_seed_demo_data(import_context):
+    client, database, _, _ = import_context
+    businesses_before = deepcopy(database.businesses.documents)
+    collections_before = {
+        name: deepcopy(database[name].documents)
+        for name in ('suppliers', 'products', 'sales_records', 'purchase_orders')
+    }
+
+    response = client.post('/import/demo/load')
+
+    assert response.status_code == 302
+    assert database.businesses.documents == businesses_before
+    for collection_name, records in collections_before.items():
+        assert database[collection_name].documents == records
+
+
+def test_real_business_data_context_excludes_persisted_demo_records(
+    app, import_context
+):
+    _, database, user, business_id = import_context
+    demo_business_id = ObjectId()
+    database.businesses.documents.append({
+        '_id': demo_business_id,
+        'name': 'Demo Business',
+        'slug': DemoDataService.BUSINESS_SLUG,
+        'owner_id': None,
+        'is_demo': True,
+        'is_active': True,
+    })
+    database.products.documents.append({
+        '_id': ObjectId(),
+        'business_id': demo_business_id,
+        'product_id': 'DEMO-ONLY',
+        'supplier_id': ObjectId(),
+        'name': 'Demo-only Product',
+        'category': 'Food',
+        'unit_purchase_cost': 1.0,
+        'selling_price': 2.0,
+        'current_stock': 1,
+        'reorder_point': 0,
+        'safety_stock': 0,
+    })
+
+    with app.test_request_context('/'):
+        login_user(user)
+        data = business_data_module.BusinessDataService.get_current_data()
+
+    assert {product['product_id'] for product in data['products']} == {'PROD001'}
 
 
 def test_viewer_cannot_import(import_context):

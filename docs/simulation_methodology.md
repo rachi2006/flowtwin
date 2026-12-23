@@ -4,6 +4,38 @@
 
 This document describes the deterministic simulation engine used in FlowTwin for inventory scenario analysis. The engine implements a daily event loop that models inventory dynamics, replenishment policies, and financial outcomes.
 
+## Reproducibility and uncertainty
+
+All currently supported simulation demand modes (`fixed` and `elastic`) are
+deterministic: they use configured or forecast demand and contain no random draws.
+The engine's optional `seed` argument does not affect these modes. Same product,
+supplier, order, forecast, assumption, methodology-version, and start-date inputs
+produce the same simulation result data. `run_at` records execution time and is
+intentionally different between executions; the simulation start date is a separate
+input and is recorded for saved scenarios.
+
+Simulated replenishment order IDs are derived from simulation day and product ID,
+not random UUIDs. Demo sales retain realistic variation using a local random-number
+generator with a documented default seed (`DemoDataService.RANDOM_SEED`); supplying
+the same seed and date anchor reproduces the same full demo dataset. The generator
+does not modify Python's process-wide random state. Demo data's default date anchor
+is the current day, so the generated dates (and consequently the dataset fingerprint)
+change when the day changes; callers can supply `as_of` to freeze that input.
+
+Saved scenarios retain their complete assumptions, simulation start date,
+methodology version, and a SHA-256 fingerprint (`source_data_version`) over the
+simulation input collections. The fingerprint identifies the exact input dataset
+used, but is not a copy of that dataset. Comparison runs in one request share a
+single start date; saved scenario comparisons are allowed only when their input
+fingerprints, start dates, horizons, and methodology versions match.
+
+There is currently no deliberately stochastic simulation mode or output. If a
+future mode samples uncertain demand or lead times, it should use an isolated,
+explicitly seeded random source and mark the resulting run as stochastic; it should
+not reset or otherwise alter the process-wide random generator. Execution timestamps
+and implicit current-date defaults remain intentionally time-dependent metadata or
+inputs, not random simulation results.
+
 ## Demand Baseline and Optional Forecast
 
 The existing inventory metrics calculate `avg_daily_demand` as the sum of a product's
@@ -215,6 +247,7 @@ assumption. The Lab's single-day spike controls must be supplied as a pair.
 | Purchase orders / historical sales records per simulation | Up to 10,000 each |
 | Active purchase-order item lines per simulation | Up to 1,000 |
 | Rows per CSV/XLSX import | Up to 10,000 |
+| CSV/XLSX file size | Up to 10 MiB |
 | Imported supplier lead time | Whole numbers from 0 to 3,650 days |
 | HTTP request body | 16 MiB |
 

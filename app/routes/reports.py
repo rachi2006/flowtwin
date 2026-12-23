@@ -75,6 +75,12 @@ def export_comparison():
 
     engine = SimulationEngine()
     results = []
+    comparison_start = datetime.now().replace(
+        hour=0,
+        minute=0,
+        second=0,
+        microsecond=0,
+    )
     for name, assumptions in scenarios:
         result = engine.run_simulation(
             products=products,
@@ -82,6 +88,7 @@ def export_comparison():
             purchase_orders=purchase_orders,
             sales_records=sales_records,
             assumptions=assumptions,
+            start_date=comparison_start,
         )
         results.append((name, result.to_dict()))
 
@@ -93,7 +100,10 @@ def export_comparison():
     writer.writerow(['FlowTwin Scenario Comparison Report'])
     writer.writerow(['Business:', demo_data['business']['name']])
     writer.writerow(['Generated:', datetime.now().strftime('%Y-%m-%d %H:%M:%S')])
-    writer.writerow(['Methodology Version:', '1.1.0'])
+    writer.writerow([
+        'Methodology Version:',
+        current_app.config['SIMULATION_METHODOLOGY_VERSION'],
+    ])
     writer.writerow([])
     writer.writerow([
         'Scenario', 'Horizon (Days)', 'Revenue (₹)', 'COGS (₹)', 'Gross Profit (₹)',

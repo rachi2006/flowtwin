@@ -102,7 +102,7 @@
       <div style="display: flex; gap: var(--space-2); flex-wrap: wrap;">
         {% for scenario in scenarios %}
         <label style="display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); background: var(--color-bg-tertiary); border: 1px solid var(--color-border-subtle); border-radius: var(--radius-md); cursor: pointer; transition: all var(--transition-fast);">
-          <input type="checkbox" name="compare_scenarios" value="{{ scenario.id }}" {% if scenario.is_baseline %}checked disabled{% endif %} {% if not scenario.comparable and not scenario.is_baseline %}disabled{% endif %} style="accent-color: var(--color-accent-primary);">
+          <input type="checkbox" name="compare_scenarios" value="{{ scenario.id }}" {% if scenario.is_baseline %}checked disabled data-baseline="true"{% endif %} {% if not scenario.comparable and not scenario.is_baseline %}disabled{% endif %} style="accent-color: var(--color-accent-primary);">
           <span>{{ scenario.name }}{% if scenario.is_baseline %} (Baseline){% endif %}</span>
         </label>
         {% endfor %}
@@ -141,7 +141,7 @@
           <tr>
             <th>Metric</th>
             {% for scenario in scenarios %}
-            <th data-scenario-id="{{ scenario.id }}">{{ scenario.name }}{% if scenario.is_baseline %} <span class="badge badge-success" style="font-size: var(--font-size-xs);">Baseline</span>{% endif %}</th>
+            <th data-scenario-id="{{ scenario.id }}" data-type="numeric">{{ scenario.name }}{% if scenario.is_baseline %} <span class="badge badge-success" style="font-size: var(--font-size-xs);">Baseline</span>{% endif %}</th>
             {% endfor %}
           </tr>
         </thead>
@@ -370,7 +370,7 @@
 </div>
 
 <!-- Scenario Details -->
-<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(350px, 1fr)); gap: var(--space-6); margin-top: var(--space-6);">
+<div class="scenario-detail-grid">
   {% for scenario in all_scenarios %}
   <section class="card" aria-labelledby="scenarioDetail{{ loop.index }}" data-scenario-id="{{ scenario.id }}">
     <header class="card-header">
@@ -520,10 +520,18 @@ document.addEventListener('DOMContentLoaded', function() {
   }
 
   runBtn.addEventListener('click', function() {
+    if (runBtn.disabled) return;
     const selected = Array.from(document.querySelectorAll('input[name="compare_scenarios"]:checked'))
       .map(checkbox => checkbox.value);
-    const baseline = document.querySelector('input[name="compare_scenarios"]:checked:disabled');
+    const baseline = document.querySelector('input[name="compare_scenarios"][data-baseline="true"]');
     const alternatives = selected.filter(id => !baseline || id !== baseline.value);
+    runBtn.disabled = true;
+    runBtn.setAttribute('aria-busy', 'true');
+    checkboxes.forEach(checkbox => {
+      checkbox.dataset.wasDisabled = String(checkbox.disabled);
+      checkbox.disabled = true;
+    });
+    status.textContent = 'Checking the selected saved scenarios...';
     fetch('{{ url_for("scenarios.compare_scenarios") }}', {
       method: 'POST',
       headers: {
@@ -531,19 +539,37 @@ document.addEventListener('DOMContentLoaded', function() {
         'X-CSRFToken': document.querySelector('meta[name="csrf-token"]').content
       },
       body: JSON.stringify({scenario_ids: alternatives})
-    }).then(response => response.json().then(data => ({ok: response.ok, data})))
-      .then(({ok, data}) => {
-        if (!ok) throw new Error(data.error || 'Comparison could not be completed.');
+    }).then(async response => {
+        let data;
+        try {
+          data = await response.json();
+        } catch {
+          throw new Error('The server returned an unreadable comparison response.');
+        }
+        if (!response.ok) throw new Error(data.error || 'Comparison could not be completed.');
+        return data;
+      })
+      .then(data => {
+        if (!data.success || !data.comparisons) {
+          throw new Error('The server did not return comparison results.');
+        }
+        document.querySelectorAll('[data-scenario-id]').forEach(item => {
+          item.hidden = !selected.includes(item.dataset.scenarioId);
+        });
         status.textContent = `Comparison ready for ${alternatives.length} alternative scenario${alternatives.length === 1 ? '' : 's'}.`;
+        showAllBtn.hidden = false;
       })
       .catch(error => {
         status.textContent = error.message;
+      })
+      .finally(() => {
+        checkboxes.forEach(checkbox => {
+          checkbox.disabled = checkbox.dataset.wasDisabled === 'true';
+          delete checkbox.dataset.wasDisabled;
+        });
+        runBtn.removeAttribute('aria-busy');
+        updateButtonState();
       });
-    document.querySelectorAll('[data-scenario-id]').forEach(item => {
-      item.hidden = !selected.includes(item.dataset.scenarioId);
-    });
-    status.textContent = `Showing the baseline and ${selected.length - 1} selected scenario${selected.length === 2 ? '' : 's'}.`;
-    showAllBtn.hidden = false;
   });
 
   showAllBtn.addEventListener('click', function() {

@@ -14,7 +14,11 @@ app = create_app(config_name)
 
 
 if __name__ == '__main__':
+    if app.config['PRODUCTION']:
+        raise RuntimeError(
+            'The built-in Flask server is development-only; use a production WSGI server.'
+        )
     # Run the Flask development server
     port = int(os.environ.get('PORT', 5000))
-    debug = config_name == 'development'
+    debug = app.config['DEBUG']
     app.run(host='0.0.0.0', port=port, debug=debug)

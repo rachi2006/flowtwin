@@ -73,18 +73,34 @@ The app will be available at `http://localhost:5000`
 Edit `.env` with your settings:
 
 ```env
-# Required for production
-SECRET_KEY=generate-with-python -c "import secrets; print(secrets.token_hex(32))"
+# Local development values (also shown in .env.example)
+SECRET_KEY=dev-secret-key-change-in-production
+FLASK_ENV=development
 MONGO_URI=mongodb://localhost:27017/flowtwin
 MONGODB_DB_NAME=flowtwin
+DEMO_MODE_ENABLED=true
+SESSION_COOKIE_SECURE=false
+```
 
-# Optional: Enable the OpenAI-powered AI Advisor
+For production, configure these in your hosting platform, not in a committed file.
+Generate a secret key in PowerShell with:
+
+```powershell
+python -c "import secrets; print(secrets.token_hex(32))"
+```
+
+Set `FLASK_ENV=production`, the generated `SECRET_KEY`, and a valid `MONGO_URI`.
+Production startup requires both credentials, enforces secure session cookies,
+disables debug and demo mode, and rejects `FLASK_DEBUG=true`. A production `SECRET_KEY`
+must contain at least 32 characters and must not be a placeholder or low-variety value.
+See the [Deployment Guide](docs/deployment.md) for the complete checklist.
+
+Optional AI Advisor configuration:
+
+```env
 AI_ADVISOR_PROVIDER=openai  # or 'rule-based' (local, no API key)
 OPENAI_API_KEY=your-key-here
 AI_ADVISOR_MODEL=gpt-4o-mini
-
-# Optional: Session security (requires HTTPS)
-SESSION_COOKIE_SECURE=false
 ```
 
 `MONGO_URI` is the canonical database variable. `MONGODB_URI` remains supported for
@@ -101,20 +117,21 @@ $env:DEMO_MODE_ENABLED = "true"
 python app.py
 ```
 
-For production, set `FLASK_ENV=production`, `SECRET_KEY`, and `MONGO_URI` in the
-hosting platform's environment settings. Do not commit the URI or place credentials
-in repository files. The application does not log database credentials and startup
-fails safely when the production database configuration is missing or malformed.
-`SECRET_KEY` must be at least 32 characters and must not use a development placeholder.
-
-When OpenAI is enabled, FlowTwin sends your question and a summary of the current
-simulation (including its highest-risk products) to OpenAI to generate the answer.
-The API key is read from the server environment and is never included in the prompt.
-Without an OpenAI key, keep `AI_ADVISOR_PROVIDER=rule-based`.
+When OpenAI is enabled, FlowTwin sends your question, selected metrics from a fresh
+baseline simulation, its structured assumptions, and up to ten at-risk product
+summaries to OpenAI. The API key is read from the server environment and is never
+included in the prompt or logs. If the key is missing or the provider fails, FlowTwin
+uses the rule-based advisor. Metrics and baseline assumptions come from the server;
+recommendations are suggestions, and simulated outcomes are not guarantees.
 
 ### Demo Mode
 
-If MongoDB is not available or `DEMO_MODE_ENABLED=true`, FlowTwin loads a sample Indian grocery dataset automatically. No database setup required for evaluation.
+For local development, `DEMO_MODE_ENABLED=true` loads a sample Indian grocery dataset
+without requiring a database. Production always disables demo mode.
+The optional “Save sample data” action is limited to the authenticated demo session,
+stores records under a reserved demo-business marker, and leaves existing data
+unchanged on repeat requests. There is no demo reset operation; a real business that
+already uses the reserved demo slug prevents seeding rather than being modified.
 
 ---
 

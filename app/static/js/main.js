@@ -140,7 +140,16 @@
     document.querySelectorAll('table[data-sortable] th').forEach(th => {
       if (th.dataset.sort !== 'false') {
         th.style.cursor = 'pointer';
+        th.tabIndex = 0;
+        th.setAttribute('aria-sort', 'none');
+        th.setAttribute('aria-label', `Sort by ${th.textContent.trim()}`);
         th.addEventListener('click', () => sortTable(th));
+        th.addEventListener('keydown', (event) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            sortTable(th);
+          }
+        });
       }
     });
   }
@@ -151,6 +160,7 @@
     const rows = Array.from(tbody.querySelectorAll('tr'));
     const index = Array.from(th.parentNode.children).indexOf(th);
     const isNumeric = th.dataset.type === 'numeric';
+    const isDate = th.dataset.type === 'date';
 
     // Determine sort direction
     const currentDir = th.dataset.sortDir || 'none';
@@ -159,19 +169,36 @@
     // Update header indicators
     table.querySelectorAll('th').forEach(h => {
       h.dataset.sortDir = 'none';
+      if (h.dataset.sort !== 'false') h.setAttribute('aria-sort', 'none');
       h.classList.remove('sort-asc', 'sort-desc');
     });
     th.dataset.sortDir = newDir;
+    th.setAttribute('aria-sort', newDir === 'asc' ? 'ascending' : 'descending');
     th.classList.add(newDir === 'asc' ? 'sort-asc' : 'sort-desc');
 
     // Sort rows
     rows.sort((a, b) => {
-      const aVal = a.children[index]?.textContent.trim() || '';
-      const bVal = b.children[index]?.textContent.trim() || '';
+      const aCell = a.children[index];
+      const bCell = b.children[index];
+      const aVal = aCell?.dataset.sortValue || aCell?.textContent.trim() || '';
+      const bVal = bCell?.dataset.sortValue || bCell?.textContent.trim() || '';
 
       let comparison = 0;
-      if (isNumeric) {
-        comparison = parseFloat(aVal) - parseFloat(bVal);
+      if (isNumeric || isDate) {
+        const numericValue = value => {
+          const normalized = isNumeric ? value.replace(/[^\d.+-]/g, '') : value;
+          const parsed = isDate
+            ? Date.parse(normalized)
+            : normalized ? Number(normalized) : NaN;
+          return Number.isFinite(parsed) ? parsed : null;
+        };
+        const aNumber = numericValue(aVal);
+        const bNumber = numericValue(bVal);
+        if (aNumber === null || bNumber === null) {
+          return aNumber === bNumber ? 0 : aNumber === null ? 1 : -1;
+        } else {
+          comparison = aNumber - bNumber;
+        }
       } else {
         comparison = aVal.localeCompare(bVal);
       }
@@ -187,6 +214,52 @@
   // Forms
   // ============================================================
   function initForms() {
+    const submittedForms = new WeakSet();
+    document.addEventListener('submit', (event) => {
+      const form = event.target;
+      if (
+        event.defaultPrevented ||
+        !(form instanceof HTMLFormElement) ||
+        form.method.toUpperCase() !== 'POST' ||
+        form.dataset.allowRepeat === 'true'
+      ) return;
+
+      if (submittedForms.has(form)) {
+        event.preventDefault();
+        return;
+      }
+
+      submittedForms.add(form);
+      form.setAttribute('aria-busy', 'true');
+      form.querySelectorAll('button[type="submit"], input[type="submit"]').forEach(button => {
+        button.disabled = true;
+        const loadingText = button.dataset.loadingText || 'Submitting...';
+        if (button instanceof HTMLInputElement) {
+          button.dataset.originalValue = button.value;
+          button.value = loadingText;
+        } else {
+          button.dataset.originalHtml = button.innerHTML;
+          button.textContent = loadingText;
+        }
+      });
+    });
+
+    window.addEventListener('pageshow', () => {
+      document.querySelectorAll('form[aria-busy="true"]').forEach(form => {
+        form.removeAttribute('aria-busy');
+        form.querySelectorAll('button[type="submit"], input[type="submit"]').forEach(button => {
+          button.disabled = false;
+          if (button instanceof HTMLInputElement && button.dataset.originalValue) {
+            button.value = button.dataset.originalValue;
+            delete button.dataset.originalValue;
+          } else if (button.dataset.originalHtml) {
+            button.innerHTML = button.dataset.originalHtml;
+            delete button.dataset.originalHtml;
+          }
+        });
+      });
+    });
+
     // Auto-submit on enter for search inputs
     document.querySelectorAll('input[data-auto-submit]').forEach(input => {
       input.addEventListener('keydown', (e) => {

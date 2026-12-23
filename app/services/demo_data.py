@@ -1,7 +1,7 @@
 """Demo data service for FlowTwin - Indian grocery store dataset."""
 
 from datetime import datetime, timedelta
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 import random
 
 from app.models.product import Product
@@ -15,6 +15,8 @@ class DemoDataService:
 
     BUSINESS_NAME = "Sharma's Grocery Store"
     BUSINESS_ID = "demo_business_001"
+    BUSINESS_SLUG = 'flowtwin-demo'
+    RANDOM_SEED = 20240512
 
     # Product categories for Indian grocery
     CATEGORIES = [
@@ -444,10 +446,18 @@ class DemoDataService:
         ]
 
     @classmethod
-    def get_sales_records(cls, days: int = 60) -> List[Dict[str, Any]]:
+    def get_sales_records(
+        cls,
+        days: int = 60,
+        seed: int = RANDOM_SEED,
+        end_date: Optional[datetime] = None,
+    ) -> List[Dict[str, Any]]:
         """Generate historical sales records for the last N days."""
         records = []
-        end_date = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+        if end_date is None:
+            end_date = datetime.now()
+        end_date = end_date.replace(hour=0, minute=0, second=0, microsecond=0)
+        rng = random.Random(seed)
         products = cls.get_products()
 
         for product in products:
@@ -459,7 +469,7 @@ class DemoDataService:
                 date = end_date - timedelta(days=day_offset)
 
                 # Add some realistic variation (±30%)
-                variation = random.uniform(0.7, 1.3)
+                variation = rng.uniform(0.7, 1.3)
                 # Weekend boost for some categories
                 if date.weekday() >= 5 and product['category'] in ['Snacks & Beverages', 'Dairy & Frozen']:
                     variation *= 1.2
@@ -477,9 +487,14 @@ class DemoDataService:
         return records
 
     @classmethod
-    def get_purchase_orders(cls) -> List[Dict[str, Any]]:
+    def get_purchase_orders(
+        cls,
+        as_of: Optional[datetime] = None,
+    ) -> List[Dict[str, Any]]:
         """Get demo purchase orders."""
-        today = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+        if as_of is None:
+            as_of = datetime.now()
+        today = as_of.replace(hour=0, minute=0, second=0, microsecond=0)
         orders = [
             {
                 'order_id': 'PO001',
@@ -537,8 +552,15 @@ class DemoDataService:
         return orders
 
     @classmethod
-    def get_all_demo_data(cls) -> Dict[str, Any]:
-        """Get complete demo dataset."""
+    def get_all_demo_data(
+        cls,
+        seed: int = RANDOM_SEED,
+        as_of: Optional[datetime] = None,
+    ) -> Dict[str, Any]:
+        """Get complete demo dataset with repeatable sales variation and date anchor."""
+        if as_of is None:
+            as_of = datetime.now()
+        as_of = as_of.replace(hour=0, minute=0, second=0, microsecond=0)
         return {
             'business': {
                 'name': cls.BUSINESS_NAME,
@@ -547,8 +569,8 @@ class DemoDataService:
             },
             'products': cls.get_products(),
             'suppliers': cls.get_suppliers(),
-            'sales_records': cls.get_sales_records(60),
-            'purchase_orders': cls.get_purchase_orders(),
+            'sales_records': cls.get_sales_records(60, seed=seed, end_date=as_of),
+            'purchase_orders': cls.get_purchase_orders(as_of=as_of),
         }
 
 

@@ -1,6 +1,8 @@
 """Authentication routes for FlowTwin."""
 
+import re
 from datetime import datetime
+from urllib.parse import unquote, urlsplit
 
 from flask import Blueprint, render_template, redirect, url_for, flash, request, current_app
 from flask_login import login_user, logout_user, login_required, current_user
@@ -12,6 +14,37 @@ from app.models.user import User
 from app.models.business import Business
 
 auth_bp = Blueprint('auth', __name__)
+
+
+def _safe_internal_redirect(target):
+    """Return a safe root-relative redirect, rejecting encoded URL escapes."""
+    if not isinstance(target, str) or not target:
+        return None
+
+    candidate = target
+    for _ in range(10):
+        if (
+            not candidate.startswith('/')
+            or candidate.startswith('//')
+            or '\\' in candidate
+            or any(ord(char) < 32 or ord(char) == 127 for char in candidate)
+            or re.search(r'%(?![0-9a-fA-F]{2})', candidate)
+        ):
+            return None
+
+        try:
+            parsed = urlsplit(candidate)
+            decoded = unquote(candidate, errors='strict')
+        except (UnicodeDecodeError, ValueError):
+            return None
+
+        if parsed.scheme or parsed.netloc:
+            return None
+        if decoded == candidate:
+            return target
+        candidate = decoded
+
+    return None
 
 
 def _demo_user():
@@ -56,8 +89,8 @@ def login():
                 )
                 login_user(user, remember=remember)
                 flash('Welcome back!', 'success')
-                next_page = request.args.get('next')
-                if next_page and next_page.startswith('/') and not next_page.startswith('//'):
+                next_page = _safe_internal_redirect(request.args.get('next'))
+                if next_page:
                     return redirect(next_page)
                 return redirect(url_for('dashboard.index'))
 

@@ -263,26 +263,26 @@
 
         <!-- Charts Tabs -->
         <div class="tabs" style="margin-bottom: var(--space-4);" role="tablist">
-          <button class="tab-btn active" role="tab" aria-selected="true" data-tab="timeseries">Over time</button>
-          <button class="tab-btn" role="tab" aria-selected="false" data-tab="products">By Product</button>
-          <button class="tab-btn" role="tab" aria-selected="false" data-tab="cashflow">Cash Flow</button>
+          <button class="tab-btn active" id="timeseries-tab" role="tab" aria-selected="true" aria-controls="timeseries" data-tab="timeseries">Over time</button>
+          <button class="tab-btn" id="products-tab" role="tab" aria-selected="false" aria-controls="products" data-tab="products">By Product</button>
+          <button class="tab-btn" id="cashflow-tab" role="tab" aria-selected="false" aria-controls="cashflow" data-tab="cashflow">Cash Flow</button>
         </div>
 
-        <div class="tab-panel active" role="tabpanel" id="timeseries" aria-labelledby="timeseries-tab">
+        <div class="tab-panel active" role="tabpanel" id="timeseries" aria-labelledby="timeseries-tab" tabindex="0">
           <div class="chart-container" style="height: 350px;">
-            <canvas id="timeseriesChart"></canvas>
+            <canvas id="timeseriesChart" role="img" aria-label="Simulation results over time"></canvas>
           </div>
         </div>
 
-        <div class="tab-panel" role="tabpanel" id="products" aria-labelledby="products-tab">
+        <div class="tab-panel" role="tabpanel" id="products" aria-labelledby="products-tab" tabindex="0">
           <div class="chart-container" style="height: 350px;">
-            <canvas id="productsChart"></canvas>
+            <canvas id="productsChart" role="img" aria-label="Simulation results by product"></canvas>
           </div>
         </div>
 
-        <div class="tab-panel" role="tabpanel" id="cashflow" aria-labelledby="cashflow-tab">
+        <div class="tab-panel" role="tabpanel" id="cashflow" aria-labelledby="cashflow-tab" tabindex="0">
           <div class="chart-container" style="height: 350px;">
-            <canvas id="cashflowChart"></canvas>
+            <canvas id="cashflowChart" role="img" aria-label="Daily and cumulative simulation cash flow"></canvas>
           </div>
         </div>
 
@@ -354,6 +354,27 @@ document.addEventListener('DOMContentLoaded', function() {
   const productsChart = document.getElementById('productsChart');
   const cashflowChart = document.getElementById('cashflowChart');
   const productResultsTable = document.getElementById('productResultsTable').querySelector('tbody');
+  document.querySelectorAll('#resultsContent .tab-btn').forEach(button => {
+    button.addEventListener('click', () => {
+      document.querySelectorAll('#resultsContent .tab-btn').forEach(tab => {
+        tab.classList.remove('active');
+        tab.setAttribute('aria-selected', 'false');
+      });
+      document.querySelectorAll('#resultsContent .tab-panel').forEach(panel => {
+        panel.classList.remove('active');
+      });
+      button.classList.add('active');
+      button.setAttribute('aria-selected', 'true');
+      document.getElementById(button.dataset.tab).classList.add('active');
+      const chartId = {
+        timeseries: 'timeseriesChart',
+        products: 'productsChart',
+        cashflow: 'cashflowChart',
+      }[button.dataset.tab];
+      const chart = FlowTwin.state.charts[chartId];
+      if (chart) chart.resize();
+    });
+  });
   // Range input value displays
   const rangeInputs = {
     'demand_multiplier': 'demandMultiplierValue',
@@ -515,7 +536,7 @@ document.addEventListener('DOMContentLoaded', function() {
     });
 
     // Handle demand spikes
-    if (data.spike_day && data.spike_multiplier) {
+    if (data.spike_day !== undefined && data.spike_multiplier !== undefined) {
       data.demand_spike_days = { [data.spike_day]: data.spike_multiplier };
     }
     delete data.spike_day;
@@ -528,6 +549,8 @@ document.addEventListener('DOMContentLoaded', function() {
     emptyState.style.display = 'none';
     resultsContent.style.display = 'none';
     simulationError.hidden = true;
+    demandForecastDetails.hidden = true;
+    demandForecastTable.replaceChildren();
 
     try {
       const response = await fetch('{{ url_for("simulation.run_simulation") }}', {

@@ -11,11 +11,7 @@ from app.extensions import login_manager, csrf, mongo
 
 def create_app(config_name=None):
     """Create and configure the Flask application."""
-    if config_name is None:
-        config = get_config()
-    else:
-        from config import config_by_name
-        config = config_by_name.get(config_name, config_by_name['default'])
+    config = get_config(config_name)
 
     app = Flask(__name__)
     app.config.from_object(config)
@@ -124,6 +120,8 @@ def create_app(config_name=None):
     @app.errorhandler(413)
     def file_too_large(error):
         from flask import jsonify, render_template, flash, redirect, request, url_for
+        if request.path.startswith('/import/'):
+            return jsonify({'error': 'Import request exceeds the 10 MB file limit.'}), 413
         if request.is_json or request.path.startswith(('/api/', '/simulation/', '/scenarios/')):
             return jsonify({'error': 'Request body exceeds the 16 MB limit.'}), 413
         flash('File too large. Maximum size is 16 MB.', 'error')

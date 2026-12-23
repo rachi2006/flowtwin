@@ -116,13 +116,13 @@
 <!-- Detail Tabs -->
 <div class="card">
   <div class="tabs" role="tablist">
-    <button class="tab-btn active" role="tab" aria-selected="true" data-tab="overview">Overview</button>
-    <button class="tab-btn" role="tab" aria-selected="false" data-tab="sales">Sales History</button>
-    <button class="tab-btn" role="tab" aria-selected="false" data-tab="orders">Purchase Orders</button>
+    <button class="tab-btn active" id="overview-tab" role="tab" aria-selected="true" aria-controls="overview" data-tab="overview">Overview</button>
+    <button class="tab-btn" id="sales-tab" role="tab" aria-selected="false" aria-controls="sales" data-tab="sales">Sales History</button>
+    <button class="tab-btn" id="orders-tab" role="tab" aria-selected="false" aria-controls="orders" data-tab="orders">Purchase Orders</button>
   </div>
 
   <!-- Overview Tab -->
-  <div class="tab-panel active" role="tabpanel" id="overview" aria-labelledby="overview-tab">
+  <div class="tab-panel active" role="tabpanel" id="overview" aria-labelledby="overview-tab" tabindex="0">
     <div class="card-body">
       <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: var(--space-6);">
         <div>
@@ -191,10 +191,10 @@
   </div>
 
   <!-- Sales History Tab -->
-  <div class="tab-panel" role="tabpanel" id="sales" aria-labelledby="sales-tab">
+  <div class="tab-panel" role="tabpanel" id="sales" aria-labelledby="sales-tab" tabindex="0">
     <div class="card-body">
       <div class="chart-container" style="height: 300px; margin-bottom: var(--space-6);">
-        <canvas id="salesChart"></canvas>
+        <canvas id="salesChart" role="img" aria-label="Historical units sold and revenue for this product"></canvas>
       </div>
 
       <h3 style="font-size: var(--font-size-lg); font-weight: var(--font-weight-semibold); margin-bottom: var(--space-4);">Recent Sales Records</h3>
@@ -202,7 +202,7 @@
         <table class="table" data-sortable>
           <thead>
             <tr>
-              <th>Date</th>
+              <th data-type="date">Date</th>
               <th class="numeric" data-type="numeric">Units Sold</th>
               <th class="numeric" data-type="numeric">Unit Price</th>
               <th class="numeric" data-type="numeric">Revenue</th>
@@ -213,9 +213,9 @@
             {% if recent_sales and recent_sales.labels %}
               {% for i in range(recent_sales.labels|length) %}
               <tr>
-                <td>{{ recent_sales.labels[i] }}</td>
+                <td data-sort-value="{{ recent_sales.sort_dates[i] }}">{{ recent_sales.labels[i] }}</td>
                 <td class="numeric">{{ recent_sales.units[i]|number }}</td>
-                <td class="numeric">{{ product.selling_price|currency }}</td>
+                <td class="numeric">{{ recent_sales.unit_prices[i]|currency }}</td>
                 <td class="numeric">{{ recent_sales.revenue[i]|currency }}</td>
               </tr>
               {% endfor %}
@@ -229,7 +229,7 @@
   </div>
 
   <!-- Purchase Orders Tab -->
-  <div class="tab-panel" role="tabpanel" id="orders" aria-labelledby="orders-tab">
+  <div class="tab-panel" role="tabpanel" id="orders" aria-labelledby="orders-tab" tabindex="0">
     <div class="card-body">
       {% if pending_pos %}
       <div class="table-container">
@@ -237,7 +237,7 @@
           <thead>
             <tr>
               <th>Order ID</th>
-              <th>Expected Date</th>
+              <th data-type="date">Expected Date</th>
               <th class="numeric" data-type="numeric">Qty Ordered</th>
               <th class="numeric" data-type="numeric">Unit Cost</th>
               <th class="numeric" data-type="numeric">Total Value</th>
@@ -250,7 +250,7 @@
             {% if item.product_id == product.product_id %}
             <tr>
               <td><code>{{ po.order_id }}</code></td>
-              <td>{{ po.expected_date.strftime('%b %d, %Y') if po.expected_date else 'TBD' }}</td>
+              <td data-sort-value="{{ po.expected_date.isoformat() if po.expected_date else '' }}">{{ po.expected_date.strftime('%b %d, %Y') if po.expected_date else 'TBD' }}</td>
               <td class="numeric">{{ item.quantity|number }}</td>
               <td class="numeric">{{ item.unit_cost|currency }}</td>
               <td class="numeric">{{ (item.quantity * item.unit_cost)|currency }}</td>
@@ -282,6 +282,7 @@
 {% block extra_scripts %}
 <script>
 document.addEventListener('DOMContentLoaded', function() {
+  let salesChart;
   // Tab switching
   document.querySelectorAll('.tab-btn').forEach(btn => {
     btn.addEventListener('click', function() {
@@ -295,13 +296,14 @@ document.addEventListener('DOMContentLoaded', function() {
       this.classList.add('active');
       this.setAttribute('aria-selected', 'true');
       document.getElementById(tab).classList.add('active');
+      if (tab === 'sales' && salesChart) salesChart.resize();
     });
   });
 
   // Sales Chart
   const salesData = {{ sales_chart|tojson }};
   if (salesData.labels && salesData.labels.length > 0) {
-    FlowTwin.createChart('salesChart', {
+    salesChart = FlowTwin.createChart('salesChart', {
       type: 'bar',
       data: {
         labels: salesData.labels,

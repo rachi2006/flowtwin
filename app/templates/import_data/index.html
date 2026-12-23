@@ -16,7 +16,7 @@
   <section class="card" aria-labelledby="uploadTitle">
     <header class="card-header">
       <h2 class="card-title" id="uploadTitle">Choose a file to preview</h2>
-      <div class="card-subtitle">CSV or Excel (.xlsx) — Max 16 MB</div>
+      <div class="card-subtitle">CSV or Excel (.xlsx) — Max 10 MB, 10,000 rows</div>
     </header>
     <div class="card-body">
       <form id="importForm" enctype="multipart/form-data">
@@ -42,7 +42,7 @@
                 <line x1="12" y1="3" x2="12" y2="15"/>
               </svg>
               <p style="color: var(--color-text-secondary); margin-bottom: var(--space-2);">Drag & drop or click to select</p>
-              <p style="font-size: var(--font-size-xs); color: var(--color-text-muted);">CSV, XLSX — Max 16 MB</p>
+              <p style="font-size: var(--font-size-xs); color: var(--color-text-muted);">CSV, XLSX — Max 10 MB</p>
               <button type="button" id="chooseFileBtn" class="btn btn-secondary btn-sm" style="margin-top: var(--space-3);">Browse files</button>
             </div>
             <div class="file-upload-selected" style="display: none; align-items: center; gap: var(--space-3); padding: var(--space-3); background: var(--color-bg-tertiary); border-radius: var(--radius-md);">
@@ -219,7 +219,8 @@
       <div style="margin-top: var(--space-6); padding: var(--space-4); background: var(--color-bg-tertiary); border-radius: var(--radius-md); border: 1px solid var(--color-border-subtle);">
         <h4 style="font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); margin-bottom: var(--space-3);">Import Guidelines</h4>
         <ul style="list-style: none; display: grid; gap: var(--space-2); font-size: var(--font-size-sm); color: var(--color-text-secondary);">
-          <li style="display: flex; align-items: flex-start; gap: var(--space-2);"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--color-success); flex-shrink: 0; margin-top: 2px;"><polyline points="20 6 9 17 4 12"/></svg> Use the templates — column names must match exactly</li>
+          <li style="display: flex; align-items: flex-start; gap: var(--space-2);"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--color-success); flex-shrink: 0; margin-top: 2px;"><polyline points="20 6 9 17 4 12"/></svg> Use the templates — required column names must match; duplicate or unknown headers are rejected</li>
+          <li style="display: flex; align-items: flex-start; gap: var(--space-2);"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--color-success); flex-shrink: 0; margin-top: 2px;"><polyline points="20 6 9 17 4 12"/></svg> CSV files must use UTF-8; formula cells and formula-like text are not allowed</li>
           <li style="display: flex; align-items: flex-start; gap: var(--space-2);"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--color-success); flex-shrink: 0; margin-top: 2px;"><polyline points="20 6 9 17 4 12"/></svg> Dates in YYYY-MM-DD format (also accepts DD/MM/YYYY)</li>
           <li style="display: flex; align-items: flex-start; gap: var(--space-2);"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--color-success); flex-shrink: 0; margin-top: 2px;"><polyline points="20 6 9 17 4 12"/></svg> Supplier IDs must exist before importing products/sales/orders</li>
           <li style="display: flex; align-items: flex-start; gap: var(--space-2);"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--color-success); flex-shrink: 0; margin-top: 2px;"><polyline points="20 6 9 17 4 12"/></svg> Product IDs must exist before importing sales/purchase orders</li>
@@ -235,7 +236,7 @@
 <section class="card" style="margin-top: var(--space-6); max-width: 600px;">
   <div class="card-body" style="text-align: center;">
     <h3 style="font-size: var(--font-size-lg); font-weight: var(--font-weight-semibold); margin-bottom: var(--space-3);">Save sample data to MongoDB</h3>
-    <p style="color: var(--color-text-secondary); margin-bottom: var(--space-4);">This saves a sample grocery dataset to a separate demo business. Demo mode already includes sample data, so you do not need this just to explore the app.</p>
+    <p style="color: var(--color-text-secondary); margin-bottom: var(--space-4);">This adds sample data once to a separate demo business. Existing records are never overwritten or reset; demo mode already includes sample data, so you do not need this just to explore the app.</p>
     {% if not current_user.business_id %}
     <form action="{{ url_for('import_data.load_demo_data') }}" method="POST">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -276,6 +277,8 @@ document.addEventListener('DOMContentLoaded', function() {
   const previewWarnings = document.getElementById('previewWarnings');
   const warningsList = document.getElementById('warningsList');
   const previewTable = document.getElementById('previewTable');
+  let importEligible = false;
+  let importCompleted = false;
 
   // File upload UI
   fileUpload.addEventListener('click', (event) => {
@@ -339,11 +342,16 @@ document.addEventListener('DOMContentLoaded', function() {
   function resetPreview() {
     previewResults.style.display = 'none';
     importFeedback.hidden = true;
+    importEligible = false;
+    importCompleted = false;
+    if (confirmImportBtn) confirmImportBtn.disabled = true;
   }
 
   function showFeedback(message, kind) {
     importFeedback.textContent = message;
     importFeedback.className = `feedback-message feedback-${kind}`;
+    importFeedback.setAttribute('role', kind === 'error' ? 'alert' : 'status');
+    importFeedback.setAttribute('aria-live', kind === 'error' ? 'assertive' : 'polite');
     importFeedback.hidden = false;
   }
 
@@ -411,7 +419,9 @@ document.addEventListener('DOMContentLoaded', function() {
     previewRejected.textContent = data.rejected;
     previewSkipped.textContent = data.skipped;
     if (confirmImportBtn) {
-      confirmImportBtn.disabled = !(data.accepted > 0 && data.rejected === 0 && !data.imported);
+      importEligible = data.accepted > 0 && data.rejected === 0;
+      importCompleted = Boolean(data.imported);
+      confirmImportBtn.disabled = !importEligible || importCompleted;
     }
 
     // Errors
@@ -474,16 +484,22 @@ document.addEventListener('DOMContentLoaded', function() {
           headers: { 'X-CSRFToken': document.querySelector('meta[name="csrf-token"]').content },
           body: formData,
         });
-        const data = await response.json();
-        if (data.accepted !== undefined) showPreview(data);
+        let data;
+        try {
+          data = await response.json();
+        } catch {
+          throw new Error('The server returned an unreadable import response. Check the import status before retrying.');
+        }
         if (!response.ok) throw new Error(data.error || 'Import failed. No success was reported.');
-        showFeedback(data.message, 'success');
-        confirmImportBtn.disabled = true;
+        if (data.accepted !== undefined) showPreview(data);
+        importCompleted = true;
+        showFeedback(data.message || 'Import completed successfully.', 'success');
         document.getElementById('previewTitle').focus();
       } catch (error) {
         showFeedback(error.message, 'error');
       } finally {
         confirmImportBtn.textContent = 'Confirm Import';
+        confirmImportBtn.disabled = !importEligible || importCompleted;
       }
     });
   }

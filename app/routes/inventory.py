@@ -36,6 +36,7 @@ def index():
     category_filter = request.args.get('category', '')
     supplier_filter = request.args.get('supplier', '')
     risk_filter = request.args.get('risk', '')
+    below_reorder_filter = request.args.get('below_reorder') == '1'
     search_query = request.args.get('search', '').lower()
 
     # Enrich products with metrics
@@ -51,6 +52,10 @@ def index():
         filtered_products = [p for p in filtered_products if p['supplier_id'] == supplier_filter]
     if risk_filter:
         filtered_products = [p for p in filtered_products if p['risk_status'] == risk_filter]
+    if below_reorder_filter:
+        filtered_products = [
+            p for p in filtered_products if p['current_stock'] <= p['reorder_point']
+        ]
     if search_query:
         filtered_products = [
             p for p in filtered_products
@@ -65,13 +70,17 @@ def index():
     risk_statuses = ['healthy', 'medium', 'low', 'critical', 'out_of_stock']
 
     # Pagination
-    page = int(request.args.get('page', 1))
+    try:
+        page = max(int(request.args.get('page', 1)), 1)
+    except ValueError:
+        page = 1
     per_page = 25
     total = len(filtered_products)
+    total_pages = (total + per_page - 1) // per_page
+    page = min(page, total_pages) if total_pages else 1
     start = (page - 1) * per_page
     end = start + per_page
     paginated_products = filtered_products[start:end]
-    total_pages = (total + per_page - 1) // per_page
 
     return render_template('inventory/index.html',
         products=paginated_products,
@@ -82,6 +91,7 @@ def index():
             'category': category_filter,
             'supplier': supplier_filter,
             'risk': risk_filter,
+            'below_reorder': below_reorder_filter,
             'search': search_query,
         },
         pagination={
@@ -126,8 +136,16 @@ def product_detail(product_id):
 
     sales_chart = {
         'labels': [r['date'].strftime('%b %d') for r in recent_sales],
+        'sort_dates': [r['date'].isoformat() for r in recent_sales],
         'units': [r['units_sold'] for r in recent_sales],
         'revenue': [r['revenue'] for r in recent_sales],
+        'unit_prices': [
+            r.get(
+                'unit_price',
+                r['revenue'] / r['units_sold'] if r['units_sold'] else product['selling_price'],
+            )
+            for r in recent_sales
+        ],
     }
 
     # Get pending POs for this product

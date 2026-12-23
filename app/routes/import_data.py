@@ -36,6 +36,31 @@ UNIQUE_IMPORT_INDEXES = {
     'purchase_orders': ([('business_id', 1), ('order_id', 1)], 'business_order_id'),
 }
 
+DEFAULT_MAX_IMPORT_FILE_SIZE = 10 * 1024 * 1024
+
+
+def _read_import_upload(file):
+    """Validate upload metadata and read at most the configured import limit."""
+    filename = file.filename or ''
+    if not filename:
+        return None, 'No file selected.'
+
+    extension = ImportService.file_extension(filename)
+    allowed = current_app.config.get('ALLOWED_EXTENSIONS', {'csv', 'xlsx'})
+    if extension not in {'csv', 'xlsx'} or extension not in allowed:
+        return None, 'Invalid file type. Allowed: CSV, XLSX.'
+
+    max_size = current_app.config.get(
+        'MAX_IMPORT_FILE_SIZE',
+        DEFAULT_MAX_IMPORT_FILE_SIZE,
+    )
+    content = file.stream.read(max_size + 1)
+    if len(content) > max_size:
+        return None, (
+            f'File too large. Maximum import file size is {max_size // (1024 * 1024)} MB.'
+        )
+    return (filename, content), None
+
 
 @import_bp.route('/')
 @login_required
@@ -84,32 +109,16 @@ def preview_import():
     if request.form.get('replace_existing', 'false').lower() == 'true':
         return jsonify({'error': 'Replacing existing records is not supported. Imports only add new records.'}), 400
 
-    if file.filename == '':
-        return jsonify({'error': 'No file selected'}), 400
-
-    # Check file size
-    file.seek(0, 2)  # Seek to end
-    file_size = file.tell()
-    file.seek(0)  # Seek back to start
-
-    max_size = current_app.config.get('MAX_CONTENT_LENGTH', 16 * 1024 * 1024)
-    if file_size > max_size:
-        return jsonify({'error': f'File too large. Maximum size is {max_size // (1024*1024)} MB.'}), 400
-
-    # Check extension
-    allowed = current_app.config.get('ALLOWED_EXTENSIONS', {'csv', 'xlsx'})
-    ext = file.filename.rsplit('.', 1)[-1].lower() if '.' in file.filename else ''
-    if ext not in allowed:
-        return jsonify({'error': 'Invalid file type. Allowed: CSV, XLSX'}), 400
-
-    # Parse and validate
-    file_content = file.read()
+    upload, upload_error = _read_import_upload(file)
+    if upload_error:
+        return jsonify({'error': upload_error}), 400
+    filename, file_content = upload
     import_service = ImportService(business_id=str(current_user.business_id or 'demo'))
 
-    rows, parse_errors = import_service.parse_file(file_content, file.filename, entity_type)
+    rows, parse_errors = import_service.parse_file(file_content, filename, entity_type)
 
     if parse_errors:
-        return jsonify({'error': parse_errors[0]}), 400
+        return jsonify({'error': parse_errors[0], 'fatal_error': parse_errors[0]}), 400
 
     if BusinessDataService.is_demo_session():
         demo_data = DemoDataService.get_all_demo_data()
@@ -161,33 +170,22 @@ def confirm_import():
         return jsonify({'error': 'Choose a supported import type. No data was changed.'}), 400
     if request.form.get('replace_existing', 'false').lower() == 'true':
         return jsonify({'error': 'Replacing existing records is not supported. No data was changed.'}), 400
-    if file.filename == '':
-        return jsonify({'error': 'No file selected. No data was changed.'}), 400
-
-    allowed = current_app.config.get('ALLOWED_EXTENSIONS', {'csv', 'xlsx'})
-    ext = file.filename.rsplit('.', 1)[-1].lower() if '.' in file.filename else ''
-    if ext not in allowed:
-        return jsonify({'error': 'Invalid file type. Allowed: CSV, XLSX. No data was changed.'}), 400
-
-    file.seek(0, 2)
-    file_size = file.tell()
-    file.seek(0)
-    max_size = current_app.config.get('MAX_CONTENT_LENGTH', 16 * 1024 * 1024)
-    if file_size > max_size:
-        return jsonify({
-            'error': f'File too large. Maximum size is {max_size // (1024 * 1024)} MB. No data was changed.',
-        }), 400
-
-    file_content = file.read()
+    upload, upload_error = _read_import_upload(file)
+    if upload_error:
+        return jsonify({'error': f'{upload_error} No data was changed.'}), 400
+    filename, file_content = upload
     content_hash = hashlib.sha256(file_content).hexdigest()
     batch_id = hashlib.sha256(
         f'{business_id}:{entity_type}:{content_hash}'.encode('utf-8')
     ).hexdigest()
     database = mongo.db
     import_service = ImportService(business_id=str(business_id))
-    rows, parse_errors = import_service.parse_file(file_content, file.filename, entity_type)
+    rows, parse_errors = import_service.parse_file(file_content, filename, entity_type)
     if parse_errors:
-        return jsonify({'error': f'{parse_errors[0]} No data was changed.'}), 400
+        return jsonify({
+            'error': f'{parse_errors[0]} No data was changed.',
+            'fatal_error': parse_errors[0],
+        }), 400
 
     try:
         (
@@ -405,19 +403,34 @@ def load_demo_data():
 
     demo_data = DemoDataService.get_all_demo_data()
     database = mongo.db
-    business = database.businesses.find_one({'slug': 'flowtwin-demo'})
+    business = database.businesses.find_one({
+        'slug': DemoDataService.BUSINESS_SLUG,
+    })
+    if business is not None and (
+        business.get('is_demo') is not True
+        or business.get('owner_id') is not None
+        or business.get('is_active', True) is False
+    ):
+        flash(
+            'The reserved demo business identifier is already used by a '
+            'non-demo business. No data was changed.',
+            'error',
+        )
+        return redirect(url_for('import_data.import_index'))
+
+    created_at = datetime.utcnow()
     if business is None:
         business_id = ObjectId()
         database.businesses.insert_one({
             '_id': business_id,
             'name': demo_data['business']['name'],
-            'slug': 'flowtwin-demo',
+            'slug': DemoDataService.BUSINESS_SLUG,
             'owner_id': None,
             'currency': demo_data['business']['currency'],
             'locale': demo_data['business']['locale'],
             'is_active': True,
             'is_demo': True,
-            'created_at': datetime.utcnow(),
+            'created_at': created_at,
         })
     else:
         business_id = business['_id']
@@ -426,7 +439,11 @@ def load_demo_data():
         database[collection_name].find_one({'business_id': business_id}, {'_id': 1})
         for collection_name in ('suppliers', 'products', 'sales_records', 'purchase_orders')
     ):
-        flash('Sample data already exists. Existing data was left unchanged.', 'info')
+        flash(
+            'Sample data already exists in the isolated demo business. '
+            'Existing records were left unchanged.',
+            'info',
+        )
         return redirect(url_for('import_data.import_index'))
 
     supplier_ids = {supplier['supplier_id']: ObjectId() for supplier in demo_data['suppliers']}
@@ -437,7 +454,7 @@ def load_demo_data():
             **supplier,
             '_id': supplier_ids[supplier['supplier_id']],
             'business_id': business_id,
-            'created_at': datetime.utcnow(),
+            'created_at': created_at,
         }
         for supplier in demo_data['suppliers']
     ])
@@ -447,7 +464,7 @@ def load_demo_data():
             '_id': product_ids[product['product_id']],
             'business_id': business_id,
             'supplier_id': supplier_ids[product['supplier_id']],
-            'created_at': datetime.utcnow(),
+            'created_at': created_at,
         }
         for product in demo_data['products']
     ])
@@ -457,7 +474,7 @@ def load_demo_data():
             '_id': ObjectId(),
             'business_id': business_id,
             'product_id': product_ids[record['product_id']],
-            'created_at': datetime.utcnow(),
+            'created_at': created_at,
         }
         for record in demo_data['sales_records']
     ])
@@ -467,13 +484,17 @@ def load_demo_data():
             '_id': ObjectId(),
             'business_id': business_id,
             'supplier_id': supplier_ids[order['supplier_id']],
-            'created_at': datetime.utcnow(),
+            'created_at': created_at,
         }
         for order in demo_data['purchase_orders']
     ])
 
     flash(
-        f"Demo data saved to MongoDB database '{current_app.config['MONGO_DBNAME']}'.",
+        'Sample data added to the isolated demo business: '
+        f"{len(demo_data['suppliers'])} suppliers, "
+        f"{len(demo_data['products'])} products, "
+        f"{len(demo_data['sales_records'])} sales records, and "
+        f"{len(demo_data['purchase_orders'])} purchase orders.",
         'success',
     )
     return redirect(url_for('dashboard.index'))

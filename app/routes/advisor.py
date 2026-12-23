@@ -2,13 +2,15 @@
 
 from datetime import datetime
 
-from flask import Blueprint, current_app, render_template, request, jsonify
-from flask_login import login_required, current_user
-from openai import APIError
+from flask import Blueprint, abort, current_app, render_template, request, jsonify
+from flask_login import login_required
 
-from app.services.business_data import BusinessDataService
-from app.services.inventory import InventoryService
-from app.services.ai_advisor import AdvisorResponseError, generate_openai_response
+from app.services.business_data import (
+    BusinessAccessError,
+    BusinessDataService,
+    BusinessDataUnavailable,
+)
+from app.services.ai_advisor import generate_openai_response
 from app.simulation.engine import SimulationEngine
 from app.models.scenario import ScenarioAssumptions
 
@@ -20,34 +22,52 @@ def get_business_data():
     return BusinessDataService.get_current_data()
 
 
+def _load_baseline_simulation():
+    """Load authorized data and run the advisor's explicit baseline scenario."""
+    try:
+        data = get_business_data()
+    except (BusinessAccessError, BusinessDataUnavailable):
+        raise
+    except Exception as error:
+        current_app.logger.warning(
+            'Advisor business data load failed (%s).',
+            type(error).__name__,
+        )
+        raise BusinessDataUnavailable from error
+    if not data.get('products'):
+        return data, None
+
+    assumptions = ScenarioAssumptions(horizon_days=30)
+    try:
+        result = SimulationEngine().run_simulation(
+            products=data['products'],
+            suppliers=data['suppliers'],
+            purchase_orders=data['purchase_orders'],
+            sales_records=data['sales_records'],
+            assumptions=assumptions,
+        )
+    except (KeyError, TypeError, ValueError) as error:
+        current_app.logger.warning(
+            'Advisor baseline simulation could not run (%s).',
+            type(error).__name__,
+        )
+        return data, None
+    return data, result
+
+
 @advisor_bp.route('/')
 @login_required
 def index():
     """AI Business Advisor page."""
-    demo_data = get_business_data()
-    products = demo_data['products']
-    suppliers = demo_data['suppliers']
-    sales_records = demo_data['sales_records']
-    purchase_orders = demo_data['purchase_orders']
-
-    enriched_products = InventoryService.enrich_products_with_metrics(
-        products, suppliers, sales_records, purchase_orders
-    )
-
-    # Run baseline simulation for context
-    baseline_assumptions = ScenarioAssumptions(horizon_days=30)
-    engine = SimulationEngine()
-    baseline_result = engine.run_simulation(
-        products=products,
-        suppliers=suppliers,
-        purchase_orders=purchase_orders,
-        sales_records=sales_records,
-        assumptions=baseline_assumptions,
-    )
+    try:
+        _, baseline_result = _load_baseline_simulation()
+    except BusinessAccessError:
+        abort(403)
+    except BusinessDataUnavailable:
+        abort(503)
 
     return render_template('advisor/index.html',
-        baseline_result=baseline_result.to_dict(),
-        products=enriched_products,
+        baseline_result=baseline_result.to_dict() if baseline_result else None,
         advisor_provider=current_app.config.get('AI_ADVISOR_PROVIDER', 'rule-based'),
     )
 
@@ -71,176 +91,169 @@ def ask_advisor():
         return jsonify({'error': 'Question must be 1000 characters or fewer'}), 400
 
     provider = current_app.config.get('AI_ADVISOR_PROVIDER', 'rule-based')
-    if provider == 'openai' and not current_app.config.get('OPENAI_API_KEY'):
-        return jsonify({
-            'error': 'OpenAI is selected but OPENAI_API_KEY is not configured.',
-        }), 503
     if provider not in {'openai', 'rule-based'}:
-        return jsonify({'error': f'Unsupported AI advisor provider: {provider}'}), 503
+        return jsonify({'error': 'The configured advisor provider is unsupported.'}), 503
 
-    # Get demo data and run simulation if needed
-    demo_data = get_business_data()
-    products = demo_data['products']
-    suppliers = demo_data['suppliers']
-    sales_records = demo_data['sales_records']
-    purchase_orders = demo_data['purchase_orders']
+    try:
+        _, simulation_result = _load_baseline_simulation()
+    except BusinessAccessError:
+        return jsonify({'error': 'An authorized business account is required.'}), 403
+    except BusinessDataUnavailable:
+        return jsonify({'error': 'Business data is currently unavailable.'}), 503
 
-    # For demo, use baseline
-    baseline_assumptions = ScenarioAssumptions(horizon_days=30)
-    engine = SimulationEngine()
-    result = engine.run_simulation(
-        products=products,
-        suppliers=suppliers,
-        purchase_orders=purchase_orders,
-        sales_records=sales_records,
-        assumptions=baseline_assumptions,
-    )
+    if simulation_result is None:
+        return jsonify({
+            'response': generate_rule_based_response(question, None),
+            'provider': 'rule-based',
+            'fallback_reason': 'no_baseline_simulation',
+            'timestamp': datetime.utcnow().isoformat(),
+        })
+
+    result = simulation_result.to_dict()
+    response = generate_rule_based_response(question, result)
+    response_provider = 'rule-based'
+    fallback_reason = None
 
     if provider == 'openai':
-        try:
-            response = generate_openai_response(
-                question=question,
-                result=result.to_dict(),
-                api_key=current_app.config['OPENAI_API_KEY'],
-                model=current_app.config['AI_ADVISOR_MODEL'],
-            )
-        except (APIError, AdvisorResponseError):
-            current_app.logger.exception('OpenAI advisor request failed')
-            return jsonify({
-                'error': 'The AI advisor could not generate a response. Please try again.',
-            }), 502
-    else:
-        response = generate_rule_based_response(question, result.to_dict(), demo_data)
+        api_key = current_app.config.get('OPENAI_API_KEY')
+        if not api_key:
+            fallback_reason = 'missing_api_key'
+        else:
+            try:
+                model_advice = generate_openai_response(
+                    question=question,
+                    result=result,
+                    api_key=api_key,
+                    model=current_app.config.get('AI_ADVISOR_MODEL', 'gpt-4o-mini'),
+                )
+                for field in ('recommendation', 'tradeoffs_risks', 'next_action'):
+                    response[field] = model_advice[field]
+                response_provider = 'openai'
+            except Exception as error:
+                current_app.logger.warning(
+                    'OpenAI advisor request failed (%s); using rule-based advice.',
+                    type(error).__name__,
+                )
+                fallback_reason = 'provider_error'
 
-    return jsonify({
+    response_payload = {
         'response': response,
-        'provider': provider,
+        'provider': response_provider,
         'timestamp': datetime.utcnow().isoformat(),
-    })
+    }
+    if fallback_reason:
+        response_payload['fallback_reason'] = fallback_reason
+    return jsonify(response_payload)
 
 
-def generate_rule_based_response(question: str, result: dict, demo_data: dict) -> dict:
-    """Generate a rule-based advisor response."""
+def generate_rule_based_response(question: str, result: dict = None) -> dict:
+    """Return trusted baseline metrics and clearly labeled, conditional advice."""
+    if not isinstance(result, dict) or not result.get('simulation_horizon'):
+        return {
+            'situation': 'No baseline simulation was run because business product data is unavailable.',
+            'supporting_metrics': {
+                'source': 'No simulation run',
+                'product_count': 0,
+            },
+            'comparison': 'No baseline or alternative scenario was simulated.',
+            'recommendation': 'Add or verify product records before requesting simulation-based advice.',
+            'tradeoffs_risks': 'There are no calculated outcomes to guide a business decision.',
+            'assumptions': 'No simulation assumptions or results are available.',
+            'next_action': 'Add product and supplier data, then request advice again.',
+        }
+
     question_lower = question.lower()
-
-    # Extract key metrics
-    total_revenue = result.get('total_revenue', 0)
-    total_cogs = result.get('total_cogs', 0)
-    gross_profit = result.get('gross_profit', 0)
-    unmet_demand = result.get('unmet_demand_units', 0)
-    fulfillment_rate = result.get('demand_fulfillment_rate', 0)
-    stockout_days = result.get('stockout_days', 0)
-    peak_funding = result.get('peak_funding_requirement', 0)
-    product_results = result.get('product_results', {})
-
-    # Find products at risk
-    at_risk_products = []
-    for pid, presult in product_results.items():
-        if presult.get('total_unmet', 0) > 0 or presult.get('stockout_days', 0) > 0:
-            at_risk_products.append({
-                'name': presult.get('name', pid),
-                'unmet': presult.get('total_unmet', 0),
-                'stockout_days': presult.get('stockout_days', 0),
-            })
-
-    at_risk_products.sort(key=lambda x: x['unmet'], reverse=True)
-
-    # Generate response based on question keywords
-    if any(kw in question_lower for kw in ['delay', 'late', 'supplier', 'lead time']):
-        return {
-            'situation': 'Supplier delivery delays increase the risk of stockouts, especially for products with high demand and low safety stock.',
-            'supporting_metrics': {
-                'products_at_risk': len(at_risk_products),
-                'current_stockout_days': stockout_days,
-                'unmet_demand_units': unmet_demand,
-                'demand_fulfillment_rate': f'{fulfillment_rate:.1%}',
-            },
-            'comparison': 'With current lead times, the simulation shows a fulfillment rate of {:.1%}. Delays would reduce this further.'.format(fulfillment_rate),
-            'recommendation': 'Increase safety stock for high-demand products and identify alternative suppliers for critical items.',
-            'tradeoffs_risks': 'Higher safety stock increases inventory holding costs. Alternative suppliers may have higher unit costs.',
-            'assumptions': 'Assumes lost-sales model (no backorders) and deterministic demand.',
-            'next_action': 'Review supplier lead times and consider increasing safety stock multipliers for critical products.',
+    product_results = result.get('product_results') or {}
+    at_risk_products = [
+        {
+            'product_id': product.get('product_id', product_id),
+            'name': product.get('name', product_id),
+            'unmet_demand_units': product.get('total_unmet', 0),
+            'stockout_days': product.get('stockout_days', 0),
         }
-
-    elif any(kw in question_lower for kw in ['risk', 'at risk', 'stockout', 'run out']):
-        top_risk = at_risk_products[:5] if at_risk_products else []
-        return {
-            'situation': f'{len(at_risk_products)} products are at risk of stockout during the simulation period.',
-            'supporting_metrics': {
-                'products_at_risk': len(at_risk_products),
-                'top_risk_products': top_risk,
-                'total_unmet_demand': unmet_demand,
-                'stockout_days': stockout_days,
-            },
-            'comparison': f'Baseline fulfillment rate is {fulfillment_rate:.1%}. Products with highest unmet demand contribute most to lost sales.',
-            'recommendation': 'Prioritize reorders for the top risk products. Consider increasing safety stock or reducing reorder points.',
-            'tradeoffs_risks': 'Expediting orders increases procurement costs. Higher safety stock ties up capital.',
-            'assumptions': 'Based on current demand patterns and lead times. Actual demand may vary.',
-            'next_action': 'Run a simulation with increased safety stock to quantify the cost of reducing stockout risk.',
-        }
-
-    elif any(kw in question_lower for kw in ['safety stock', 'safety', 'buffer']):
-        return {
-            'situation': 'Safety stock acts as a buffer against demand variability and supply delays.',
-            'supporting_metrics': {
-                'current_fulfillment_rate': f'{fulfillment_rate:.1%}',
-                'unmet_demand': unmet_demand,
-                'peak_funding': peak_funding,
-            },
-            'comparison': 'Increasing safety stock by 50% typically improves fulfillment by 5-15% but increases inventory investment.',
-            'recommendation': 'Run a scenario with increased safety stock multiplier to find the optimal balance.',
-            'tradeoffs_risks': 'Higher safety stock increases inventory holding costs and peak funding requirements. Diminishing returns beyond a point.',
-            'assumptions': 'Assumes demand follows historical patterns. Does not account for extreme events.',
-            'next_action': 'Use the Simulation Lab to test safety stock multipliers of 1.25, 1.5, and 2.0.',
-        }
-
-    elif any(kw in question_lower for kw in ['price', 'pricing', 'selling price']):
-        return {
-            'situation': 'Price changes affect revenue directly and may affect demand if price elasticity is considered.',
-            'supporting_metrics': {
-                'current_revenue': total_revenue,
-                'current_gross_profit': gross_profit,
-                'gross_margin': f'{(gross_profit/total_revenue*100):.1f}%' if total_revenue > 0 else 'N/A',
-            },
-            'comparison': 'A 10% price increase with fixed demand increases revenue by 10% before inventory effects. Under the assumed constant elasticity of -0.5, expected volume falls by about 4.7%; actual results may differ.',
-            'recommendation': 'Test price changes in the Simulation Lab using both fixed and elastic demand modes.',
-            'tradeoffs_risks': 'Price increases may reduce competitiveness. Price decreases require volume increases to maintain profit.',
-            'assumptions': 'Elastic demand uses a user-selected constant-elasticity scenario assumption, not measured customer behavior. At the default -0.5, demand scales by (new price / base price)^-0.5; a 10% price increase implies about a 4.7% decrease in expected demand. Adjust and validate the assumption for each product category.',
-            'next_action': 'Run price scenario simulations for key product categories separately.',
-        }
-
-    elif any(kw in question_lower for kw in ['strategy', 'best', 'objective', 'goal', 'recommend']):
-        return {
-            'situation': 'The optimal strategy depends on your business objective: maximize profit, minimize stockouts, or optimize cash flow.',
-            'supporting_metrics': {
-                'gross_profit': gross_profit,
-                'fulfillment_rate': f'{fulfillment_rate:.1%}',
-                'peak_funding': peak_funding,
-                'ending_inventory_value': result.get('ending_inventory_value', 0),
-            },
-            'comparison': 'Baseline achieves {:.1%} fulfillment with ₹{:,.0f} profit. Alternative strategies trade off between these metrics.'.format(fulfillment_rate, gross_profit),
-            'recommendation': 'For profit maximization: test price increases on low-elasticity products. For service level: increase safety stock. For cash flow: reduce order quantities and negotiate better payment terms.',
-            'tradeoffs_risks': 'No single strategy optimizes all objectives. Use the Scenario Comparison to evaluate trade-offs.',
-            'assumptions': 'Assumes current demand patterns persist. Market changes may invalidate results.',
-            'next_action': 'Define your primary objective, then run 3-5 targeted scenarios in the Simulation Lab.',
-        }
-
+        for product_id, product in product_results.items()
+        if product.get('total_unmet', 0) > 0 or product.get('stockout_days', 0) > 0
+    ]
+    at_risk_products.sort(
+        key=lambda product: product['unmet_demand_units'],
+        reverse=True,
+    )
+    assumptions = result.get('assumptions')
+    if assumptions:
+        assumptions_text = (
+            'Simulation inputs (not observed facts): '
+            + ', '.join(f'{key}={value}' for key, value in sorted(assumptions.items()))
+        )
     else:
-        # General overview response
-        return {
-            'situation': 'Here is a summary of your current simulation results.',
-            'supporting_metrics': {
-                'simulation_horizon': f"{result.get('simulation_horizon', 0)} days",
-                'total_revenue': f'₹{total_revenue:,.0f}',
-                'gross_profit': f'₹{gross_profit:,.0f}',
-                'fulfillment_rate': f'{fulfillment_rate:.1%}',
-                'unmet_demand': unmet_demand,
-                'stockout_days': stockout_days,
-                'peak_funding': f'₹{peak_funding:,.0f}',
-            },
-            'comparison': 'These are simulated results based on current assumptions. Actual results will vary.',
-            'recommendation': 'Explore specific questions about suppliers, risk, safety stock, or pricing using the buttons above or by typing your question.',
-            'tradeoffs_risks': 'Simulation is a decision support tool, not a prediction. Real-world outcomes depend on many factors not modeled here.',
-            'assumptions': 'Deterministic simulation with lost-sales assumption. No seasonality, promotions, or demand shocks modeled unless explicitly configured.',
-            'next_action': 'Run alternative scenarios in the Simulation Lab and compare them in the Scenario Comparison center.',
-        }
+        assumptions_text = 'Assumption details were not recorded; do not infer them.'
+
+    response = {
+        'situation': (
+            f"The calculated baseline simulation completed for "
+            f"{result['simulation_horizon']} days."
+        ),
+        'supporting_metrics': {
+            'source': 'Calculated baseline simulation',
+            'simulation_horizon_days': result['simulation_horizon'],
+            'total_demand_units': result.get('total_demand', 0),
+            'total_sold_units': result.get('total_sold', 0),
+            'total_revenue': result.get('total_revenue', 0),
+            'total_cogs': result.get('total_cogs', 0),
+            'gross_profit': result.get('gross_profit', 0),
+            'fulfillment_rate': result.get('demand_fulfillment_rate', 0),
+            'unmet_demand_units': result.get('unmet_demand_units', 0),
+            'stockout_days': result.get('stockout_days', 0),
+            'peak_funding_requirement': result.get('peak_funding_requirement', 0),
+            'ending_inventory_value': result.get('ending_inventory_value', 0),
+            'at_risk_products': at_risk_products[:10],
+        },
+        'comparison': 'No alternative scenario was run for this answer; these metrics are baseline results only.',
+        'recommendation': 'Use the baseline as a reference and test a focused alternative before changing policy.',
+        'tradeoffs_risks': 'Simulation outputs depend on the listed assumptions and are not guaranteed financial outcomes.',
+        'assumptions': assumptions_text,
+        'next_action': 'Run and compare an alternative scenario relevant to your question.',
+    }
+
+    if any(kw in question_lower for kw in ('supplier', 'delay', 'late', 'lead time')):
+        response.update({
+            'situation': (
+                f"The baseline recorded {len(at_risk_products)} products with unmet demand "
+                "or stockout days; no supplier-delay scenario was run."
+            ),
+            'recommendation': 'If delivery delays are a concern, test a longer lead-time assumption and review the resulting product risks.',
+            'tradeoffs_risks': 'The baseline does not quantify delay effects. Faster or alternate supply may change procurement cost and availability.',
+            'next_action': 'Run an alternative with the lead-time assumption you want to evaluate.',
+        })
+    elif any(kw in question_lower for kw in ('risk', 'at risk', 'stockout', 'run out')):
+        response.update({
+            'situation': (
+                f"{len(at_risk_products)} products had unmet demand or stockout days "
+                "in the calculated baseline."
+            ),
+            'recommendation': 'Review the listed baseline risks, then test reorder-point or safety-stock changes for the affected products.',
+            'tradeoffs_risks': 'Inventory policy changes can affect funding and ending inventory; this response does not estimate those effects.',
+            'next_action': 'Run an alternative inventory-policy scenario and compare its calculated metrics with this baseline.',
+        })
+    elif any(kw in question_lower for kw in ('safety stock', 'safety', 'buffer')):
+        response.update({
+            'recommendation': 'Test a safety-stock change in a separate scenario; this baseline does not measure its effect.',
+            'tradeoffs_risks': 'Additional safety stock may increase inventory investment. The size of that effect has not been simulated here.',
+            'next_action': 'Run a safety-stock alternative and compare funding, fulfillment, and ending inventory with the baseline.',
+        })
+    elif any(kw in question_lower for kw in ('price', 'pricing', 'selling price')):
+        response.update({
+            'recommendation': 'Test the proposed price change as a separate scenario, with a demand mode and elasticity assumption appropriate to your business.',
+            'tradeoffs_risks': 'No price-change scenario was run. Elastic-demand results depend on the selected elasticity assumption and are not measured customer behavior.',
+            'next_action': 'Run fixed-demand and elastic-demand price alternatives, then compare their calculated outputs.',
+        })
+    elif any(kw in question_lower for kw in ('strategy', 'best', 'objective', 'goal', 'recommend')):
+        response.update({
+            'recommendation': 'Choose the business objective you want to prioritize, then compare focused alternatives against the calculated baseline.',
+            'tradeoffs_risks': 'A change that favors fulfillment may affect funding or inventory value; no alternative trade-off has been calculated yet.',
+            'next_action': 'Run separate alternatives for your chosen objective and compare their results.',
+        })
+
+    disclaimer = 'Simulated outputs are not guaranteed financial outcomes.'
+    if disclaimer not in response['tradeoffs_risks']:
+        response['tradeoffs_risks'] += ' ' + disclaimer
+    return response

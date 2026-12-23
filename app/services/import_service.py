@@ -3,11 +3,16 @@
 import csv
 import io
 import math
-from datetime import datetime
+import re
+import zipfile
+from collections import Counter
+from datetime import date, datetime
 from typing import List, Dict, Any, Optional, Tuple
 from dataclasses import dataclass, field
 from openpyxl import load_workbook, Workbook
+from openpyxl.utils.exceptions import InvalidFileException
 from openpyxl.utils import get_column_letter
+from werkzeug.utils import secure_filename
 
 from app.models.product import Product
 from app.models.supplier import Supplier
@@ -15,6 +20,16 @@ from app.models.sales import SalesRecord
 from app.models.purchase_order import PurchaseOrder
 from app.services.simulation_validation import MAX_IMPORT_ROWS, MAX_SIMULATION_OVERRIDE_DAYS
 from bson import ObjectId
+
+
+MAX_IMPORT_COLUMNS = 100
+MAX_IMPORT_HEADER_LENGTH = 128
+MAX_IMPORT_TEXT_LENGTH = 1000
+MAX_IMPORT_IDENTIFIER_LENGTH = 128
+
+
+class ImportFileError(Exception):
+    """Expected fatal file-level validation error."""
 
 
 @dataclass
@@ -46,7 +61,12 @@ class ImportResult:
             'rejected': self.rejected,
             'skipped': self.skipped,
             'errors': [
-                {'row': e.row, 'field': e.field, 'message': e.message, 'value': e.value}
+                {
+                    'row': e.row,
+                    'field': e.field,
+                    'message': e.message,
+                    'value': e.value[:120] if isinstance(e.value, str) else e.value,
+                }
                 for e in self.errors
             ],
             'warnings': self.warnings,
@@ -120,6 +140,20 @@ class ImportService:
     def __init__(self, business_id: str):
         self.business_id = business_id
 
+    @staticmethod
+    def file_extension(filename: str) -> str:
+        """Return a safe extension, rejecting paths and control characters."""
+        if (
+            not isinstance(filename, str)
+            or not filename
+            or '/' in filename
+            or '\\' in filename
+            or any(ord(char) < 32 or ord(char) == 127 for char in filename)
+        ):
+            return ''
+        safe_name = secure_filename(filename)
+        return safe_name.rsplit('.', 1)[-1].lower() if '.' in safe_name else ''
+
     def parse_file(
         self,
         file_content: bytes,
@@ -127,52 +161,84 @@ class ImportService:
         entity_type: Optional[str] = None,
     ) -> Tuple[List[Dict[str, Any]], List[str]]:
         """Parse CSV or Excel file and return rows and any parsing errors."""
-        errors = []
-        rows = []
-
         try:
-            if filename.lower().endswith('.csv'):
-                rows = self._parse_csv(file_content)
-            elif filename.lower().endswith('.xlsx'):
+            extension = self.file_extension(filename)
+            if extension == 'csv':
+                rows = self._parse_csv(file_content, entity_type)
+            elif extension == 'xlsx':
+                if not zipfile.is_zipfile(io.BytesIO(file_content)):
+                    raise ImportFileError('The file is not a valid XLSX workbook.')
                 rows = self._parse_excel(file_content, entity_type)
-            elif filename.lower().endswith('.xls'):
-                errors.append('Legacy XLS files are not supported. Save the workbook as XLSX or CSV.')
+            elif extension == 'xls':
+                raise ImportFileError(
+                    'Legacy XLS files are not supported. Save the workbook as XLSX or CSV.'
+                )
             else:
-                errors.append(f"Unsupported file format: {filename}")
-        except Exception as e:
-            errors.append(f"File parsing error: {str(e)}")
+                raise ImportFileError('Unsupported file format. Use CSV or XLSX.')
+            return rows, []
+        except ImportFileError as error:
+            return [], [str(error)]
+        except UnicodeDecodeError:
+            return [], ['CSV files must use UTF-8 encoding (with or without a BOM).']
+        except csv.Error:
+            return [], ['The CSV file is malformed. Check its quoting and row separators.']
+        except (InvalidFileException, zipfile.BadZipFile, OSError, ValueError):
+            return [], ['Could not read the file. Check that it is a valid CSV or XLSX file.']
+        except Exception:
+            return [], ['Could not read the file. Check that it is a valid CSV or XLSX file.']
 
-        return rows, errors
-
-    def _parse_csv(self, content: bytes) -> List[Dict[str, Any]]:
+    def _parse_csv(
+        self,
+        content: bytes,
+        entity_type: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
         """Parse CSV file."""
-        # Try different encodings
-        for encoding in ['utf-8', 'utf-8-sig', 'latin-1', 'cp1252']:
-            try:
-                text = content.decode(encoding)
-                break
-            except UnicodeDecodeError:
-                continue
-        else:
-            text = content.decode('utf-8', errors='replace')
+        text = content.decode('utf-8-sig')
+        if '\x00' in text:
+            raise ImportFileError('CSV files cannot contain binary data.')
+        reader = csv.reader(io.StringIO(text, newline=''), strict=True)
+        try:
+            headers = next(reader)
+        except StopIteration:
+            raise ImportFileError('The file is empty or has no header row.')
 
-        reader = csv.DictReader(io.StringIO(text))
+        headers = self._normalize_headers(headers)
+        self._validate_headers(headers, entity_type)
         rows = []
-        for i, row in enumerate(reader, start=1):
-            if i > MAX_IMPORT_ROWS:
-                raise ValueError(f'Imports cannot exceed {MAX_IMPORT_ROWS} data rows.')
-            # Clean keys and values
-            cleaned = {k.strip().lower().replace(' ', '_'): v.strip() if isinstance(v, str) else v
-                       for k, v in row.items() if v is not None}
-            cleaned['_row_num'] = i
-            rows.append(cleaned)
+        for values in reader:
+            row_num = reader.line_num
+            if not any(value.strip() for value in values):
+                continue
+            if len(rows) >= MAX_IMPORT_ROWS:
+                raise ImportFileError(f'Imports cannot exceed {MAX_IMPORT_ROWS} data rows.')
+
+            row_errors = []
+            if len(values) != len(headers):
+                row_errors.append({
+                    'field': '_row',
+                    'message': f'Expected {len(headers)} columns but found {len(values)}.',
+                    'value': len(values),
+                })
+            row = {
+                header: values[index].strip() if index < len(values) else None
+                for index, header in enumerate(headers)
+            }
+            row_errors.extend(self._formula_cell_errors(row))
+            row['_row_num'] = row_num
+            if row_errors:
+                row['_parse_errors'] = row_errors
+            rows.append(row)
+        if not rows:
+            raise ImportFileError('The file contains a header but no data rows.')
         return rows
 
     def _parse_excel(self, content: bytes, entity_type: Optional[str] = None) -> List[Dict[str, Any]]:
         """Parse the selected entity sheet, or the active sheet as a fallback."""
-        wb = load_workbook(io.BytesIO(content), read_only=True)
+        wb = load_workbook(io.BytesIO(content), read_only=True, data_only=False)
         try:
             ws = wb.active
+            if ws is None:
+                raise ImportFileError('The workbook does not contain a readable worksheet.')
             sheet_name = {
                 'products': 'Products',
                 'suppliers': 'Suppliers',
@@ -181,37 +247,192 @@ class ImportService:
             }.get(entity_type)
             if sheet_name in wb.sheetnames:
                 ws = wb[sheet_name]
+            if ws.max_column and ws.max_column > MAX_IMPORT_COLUMNS:
+                raise ImportFileError(
+                    f'Worksheets cannot contain more than {MAX_IMPORT_COLUMNS} columns.'
+                )
             if ws.max_row is not None and ws.max_row > MAX_IMPORT_ROWS + 1:
-                raise ValueError(
+                raise ImportFileError(
                     f'Imports cannot exceed {MAX_IMPORT_ROWS} data rows.'
                 )
 
-            rows = []
-            headers = []
+            worksheet_rows = ws.iter_rows()
+            try:
+                header_cells = next(worksheet_rows)
+            except StopIteration:
+                raise ImportFileError('The worksheet is empty or has no header row.')
+            headers = self._normalize_headers([cell.value for cell in header_cells])
+            self._validate_headers(headers, entity_type)
 
-            for i, row in enumerate(ws.iter_rows(values_only=True), start=1):
-                if i == 1:
-                    headers = [str(cell).strip().lower().replace(' ', '_') if cell else f'col_{j}'
-                               for j, cell in enumerate(row)]
-                else:
-                    row_data = {}
-                    for j, cell in enumerate(row):
-                        if j < len(headers):
-                            key = headers[j]
-                            value = cell
-                            if isinstance(value, str):
-                                value = value.strip()
-                            row_data[key] = value
-                    if any(v is not None and v != '' for v in row_data.values()):
-                        if len(rows) >= MAX_IMPORT_ROWS:
-                            raise ValueError(
-                                f'Imports cannot exceed {MAX_IMPORT_ROWS} data rows.'
-                            )
-                        row_data['_row_num'] = i
-                        rows.append(row_data)
+            rows = []
+            column_spec = self._columns_for_entity(entity_type) if entity_type else {}
+            for row_num, cells in enumerate(worksheet_rows, start=2):
+                values = [cell.value for cell in cells[:len(headers)]]
+                if not any(
+                    cell.value is not None and str(cell.value).strip()
+                    for cell in cells
+                ):
+                    continue
+                if len(rows) >= MAX_IMPORT_ROWS:
+                    raise ImportFileError(
+                        f'Imports cannot exceed {MAX_IMPORT_ROWS} data rows.'
+                    )
+
+                row_data = {
+                    header: value.strip() if isinstance(value, str) else value
+                    for header, value in zip(headers, values)
+                }
+                row_errors = []
+                if any(
+                    cell.value is not None and str(cell.value).strip()
+                    for cell in cells[len(headers):]
+                ):
+                    row_errors.append({
+                        'field': '_row',
+                        'message': 'Data was found in a column with no header.',
+                        'value': None,
+                    })
+                formula_fields = set()
+                for header, cell in zip(headers, cells):
+                    if cell.data_type == 'f':
+                        formula_fields.add(header)
+                        row_errors.append({
+                            'field': header,
+                            'message': 'Formula cells are not allowed. Replace the formula with a value.',
+                            'value': '[formula]',
+                        })
+                    elif (
+                        header in column_spec
+                        and column_spec[header]['type'] == 'string'
+                        and cell.value is not None
+                        and not isinstance(cell.value, str)
+                    ):
+                        row_errors.append({
+                            'field': header,
+                            'message': 'Expected text. Format this cell as text and try again.',
+                            'value': str(cell.value)[:120],
+                        })
+                row_errors.extend(
+                    error for error in self._formula_cell_errors(row_data)
+                    if error['field'] not in formula_fields
+                )
+                row_data['_row_num'] = row_num
+                if row_errors:
+                    row_data['_parse_errors'] = row_errors
+                rows.append(row_data)
+            if not rows:
+                raise ImportFileError('The worksheet contains a header but no data rows.')
             return rows
         finally:
             wb.close()
+
+    @staticmethod
+    def _normalize_headers(headers: List[Any]) -> List[str]:
+        """Normalize headers and reject blank or ambiguous column names."""
+        while headers and (headers[-1] is None or not str(headers[-1]).strip()):
+            headers.pop()
+        if not headers or any(header is None or not str(header).strip() for header in headers):
+            raise ImportFileError('The file must have a non-empty header for every column.')
+        if any(len(str(header).strip()) > MAX_IMPORT_HEADER_LENGTH for header in headers):
+            raise ImportFileError(
+                f'Column headers must be no longer than {MAX_IMPORT_HEADER_LENGTH} characters.'
+            )
+        if len(headers) > MAX_IMPORT_COLUMNS:
+            raise ImportFileError(
+                f'Files cannot contain more than {MAX_IMPORT_COLUMNS} columns.'
+            )
+        normalized = [str(header).strip().lower().replace(' ', '_') for header in headers]
+        duplicates = sorted(name for name, count in Counter(normalized).items() if count > 1)
+        if duplicates:
+            labels = ', '.join(name.replace('_', ' ').title() for name in duplicates)
+            raise ImportFileError(f'Duplicate column headers: {labels}.')
+        return normalized
+
+    def _validate_headers(self, headers: List[str], entity_type: Optional[str]) -> None:
+        """Reject missing required and unexpected columns before reading records."""
+        if entity_type is None:
+            return
+        column_spec = self._columns_for_entity(entity_type)
+        required = {
+            name for name, spec in column_spec.items() if spec.get('required')
+        }
+        missing = sorted(required - set(headers))
+        if missing:
+            labels = ', '.join(name.replace('_', ' ').title() for name in missing)
+            raise ImportFileError(f'Missing required column(s): {labels}.')
+        unexpected = sorted(set(headers) - set(column_spec))
+        if unexpected:
+            labels = ', '.join(name.replace('_', ' ').title() for name in unexpected)
+            raise ImportFileError(f'Unexpected column(s): {labels}.')
+
+    @classmethod
+    def _columns_for_entity(cls, entity_type: str) -> Dict[str, Dict[str, Any]]:
+        columns = {
+            'products': cls.PRODUCT_COLUMNS,
+            'suppliers': cls.SUPPLIER_COLUMNS,
+            'sales': cls.SALES_COLUMNS,
+            'purchase_orders': cls.PURCHASE_ORDER_COLUMNS,
+        }
+        try:
+            return columns[entity_type]
+        except KeyError:
+            raise ImportFileError(f'Unknown import type: {entity_type}.')
+
+    @staticmethod
+    def _formula_cell_errors(row: Dict[str, Any]) -> List[Dict[str, Any]]:
+        errors = []
+        for field_name, value in row.items():
+            if not isinstance(value, str):
+                continue
+            candidate = value.lstrip()
+            if (
+                field_name == 'phone'
+                and re.fullmatch(r'\+?[0-9][0-9\s().-]*', candidate)
+            ):
+                continue
+            if candidate.startswith(('=', '+', '-', '@')):
+                errors.append({
+                    'field': field_name,
+                    'message': 'Formula-like cell content is not allowed. Replace it with a plain value.',
+                    'value': value[:120],
+                })
+        return errors
+
+    def _record_identity(self, entity_type: str, row: Dict[str, Any]):
+        if entity_type == 'products':
+            field_name = 'product_id'
+            value = row.get(field_name)
+            identity = str(value).strip() if value is not None else ''
+        elif entity_type == 'suppliers':
+            field_name = 'supplier_id'
+            value = row.get(field_name)
+            identity = str(value).strip() if value is not None else ''
+        elif entity_type == 'purchase_orders':
+            field_name = 'order_id'
+            value = row.get(field_name)
+            identity = str(value).strip() if value is not None else ''
+        elif entity_type == 'sales':
+            field_name = 'date'
+            product_id = row.get('product_id')
+            sale_date = row.get('date')
+            if isinstance(sale_date, (date, datetime)):
+                date_key = sale_date.date().isoformat() if isinstance(sale_date, datetime) else sale_date.isoformat()
+            else:
+                date_key = str(sale_date).strip()
+                for date_format in self.DATE_FORMATS:
+                    try:
+                        date_key = datetime.strptime(date_key, date_format).date().isoformat()
+                        break
+                    except ValueError:
+                        continue
+            identity = (
+                f'{str(product_id).strip()}:{date_key}'
+                if product_id is not None and date_key
+                else ''
+            )
+        else:
+            return None, None
+        return (entity_type, identity) if identity else None, field_name
 
     def validate_and_preview(
         self,
@@ -237,15 +458,9 @@ class ImportService:
             result.rejected = len(rows)
             return result
 
-        if entity_type == 'products':
-            column_spec = self.PRODUCT_COLUMNS
-        elif entity_type == 'suppliers':
-            column_spec = self.SUPPLIER_COLUMNS
-        elif entity_type == 'sales':
-            column_spec = self.SALES_COLUMNS
-        elif entity_type == 'purchase_orders':
-            column_spec = self.PURCHASE_ORDER_COLUMNS
-        else:
+        try:
+            column_spec = self._columns_for_entity(entity_type)
+        except ImportFileError:
             result.errors.append(ImportError(0, 'entity_type', f'Unknown entity type: {entity_type}'))
             return result
 
@@ -253,16 +468,51 @@ class ImportService:
         existing_product_ids = set(p['product_id'] for p in (existing_products or []))
         existing_supplier_ids = set(s['supplier_id'] for s in (existing_suppliers or []))
 
-        seen_ids = set()
-
+        seen_record_identities = set()
+        seen_rows = set()
         for row in rows:
             row = dict(row)
             row_num = row.pop('_row_num', 0)
+            parse_errors = row.pop('_parse_errors', [])
+            identity, identity_field = self._record_identity(entity_type, row)
+            row_fingerprint = tuple(
+                (key, value.isoformat() if isinstance(value, (date, datetime)) else repr(value))
+                for key, value in sorted(row.items())
+            )
+            duplicate_error = None
+            if identity and identity in seen_record_identities:
+                if row_fingerprint in seen_rows:
+                    duplicate_error = ImportError(
+                        row_num,
+                        '_row',
+                        'Duplicate row in this file.',
+                    )
+                else:
+                    duplicate_error = ImportError(
+                        row_num,
+                        identity_field,
+                        f'Duplicate {identity_field} in this file.',
+                    )
+            if identity:
+                seen_record_identities.add(identity)
+            seen_rows.add(row_fingerprint)
+
             validated_row, row_errors = self._validate_row(
                 row, row_num, column_spec, entity_type,
-                existing_product_ids, existing_supplier_ids, seen_ids,
+                existing_product_ids, existing_supplier_ids, set(),
                 existing_sales_keys or set(), existing_order_ids or set(),
             )
+            row_errors = [
+                ImportError(
+                    row_num,
+                    error['field'],
+                    error['message'],
+                    error.get('value'),
+                )
+                for error in parse_errors
+            ] + row_errors
+            if duplicate_error:
+                row_errors.append(duplicate_error)
 
             if row_errors:
                 result.errors.extend(row_errors)
@@ -272,12 +522,6 @@ class ImportService:
                 result.validated_rows.append(validated_row)
                 if len(result.preview_data) < max_preview:
                     result.preview_data.append(validated_row)
-
-                # Track seen IDs for duplicate detection
-                if entity_type == 'products':
-                    seen_ids.add(validated_row['product_id'])
-                elif entity_type == 'suppliers':
-                    seen_ids.add(validated_row['supplier_id'])
 
         return result
 
@@ -316,8 +560,25 @@ class ImportService:
             # Type conversion and validation
             try:
                 if col_type == 'string':
-                    validated[col_name] = str(value).strip()
+                    if isinstance(value, bool):
+                        raise ValueError('Expected text')
+                    string_value = str(value).strip()
+                    max_length = (
+                        MAX_IMPORT_IDENTIFIER_LENGTH
+                        if col_name.endswith('_id')
+                        else MAX_IMPORT_TEXT_LENGTH
+                    )
+                    if len(string_value) > max_length:
+                        errors.append(ImportError(
+                            row_num,
+                            col_name,
+                            f'Value must be no longer than {max_length} characters.',
+                            string_value[:120],
+                        ))
+                    validated[col_name] = string_value
                 elif col_type == 'int':
+                    if isinstance(value, bool):
+                        raise ValueError('Expected a whole number')
                     numeric_value = float(value)
                     if not math.isfinite(numeric_value) or not numeric_value.is_integer():
                         raise ValueError('Expected a finite whole number')
@@ -329,6 +590,8 @@ class ImportService:
                     if max_val is not None and validated[col_name] > max_val:
                         errors.append(ImportError(row_num, col_name, f'Value must be <= {max_val}', value))
                 elif col_type == 'float':
+                    if isinstance(value, bool):
+                        raise ValueError('Expected a number')
                     validated[col_name] = float(value)
                     if not math.isfinite(validated[col_name]):
                         raise ValueError('Expected a finite number')
@@ -342,8 +605,13 @@ class ImportService:
                     validated[col_name] = self._parse_date(value, row_num, col_name, errors)
                 else:
                     validated[col_name] = value
-            except ValueError as e:
-                errors.append(ImportError(row_num, col_name, f'Invalid {col_type} value: {value}', value))
+            except (ValueError, OverflowError):
+                errors.append(ImportError(
+                    row_num,
+                    col_name,
+                    f'Invalid {col_type} value: {str(value)[:120]}',
+                    str(value)[:120] if isinstance(value, str) else value,
+                ))
 
         # Cross-field validation
         if not errors:
@@ -365,6 +633,9 @@ class ImportService:
         if isinstance(value, datetime):
             return value.replace(hour=0, minute=0, second=0, microsecond=0)
 
+        if isinstance(value, date):
+            return datetime.combine(value, datetime.min.time())
+
         if not isinstance(value, str):
             errors.append(ImportError(row_num, field, f'Date must be a string, got {type(value).__name__}', value))
             return None
@@ -376,7 +647,13 @@ class ImportService:
             except ValueError:
                 continue
 
-        errors.append(ImportError(row_num, field, f'Invalid date format (use YYYY-MM-DD): {value}', value))
+        display_value = value[:120]
+        errors.append(ImportError(
+            row_num,
+            field,
+            f'Invalid date format (use YYYY-MM-DD): {display_value}',
+            display_value,
+        ))
         return None
 
     def _cross_validate(
@@ -397,6 +674,8 @@ class ImportService:
             pid = row.get('product_id')
             if pid in seen_ids:
                 errors.append(ImportError(row_num, 'product_id', f'Duplicate product_id in import: {pid}', pid))
+            if pid:
+                seen_ids.add(pid)
             if pid in existing_product_ids:
                 errors.append(ImportError(row_num, 'product_id', f'Product ID already exists: {pid}', pid))
 
@@ -416,12 +695,18 @@ class ImportService:
             sid = row.get('supplier_id')
             if sid in seen_ids:
                 errors.append(ImportError(row_num, 'supplier_id', f'Duplicate supplier_id in import: {sid}', sid))
+            if sid:
+                seen_ids.add(sid)
             if sid in existing_supplier_ids:
                 errors.append(ImportError(row_num, 'supplier_id', f'Supplier ID already exists: {sid}', sid))
 
             # Validate email format
             email = row.get('email', '')
-            if email and '@' not in email:
+            if email and not (
+                email.count('@') == 1
+                and '.' in email.rsplit('@', 1)[1]
+                and not any(character.isspace() for character in email)
+            ):
                 errors.append(ImportError(row_num, 'email', f'Invalid email format: {email}', email))
 
         elif entity_type == 'sales':

@@ -1,5 +1,6 @@
 """Tests for FlowTwin services."""
 
+import random
 import pytest
 from datetime import datetime, timedelta
 from app.services.inventory import InventoryService
@@ -624,8 +625,141 @@ TEST002,Another Product,Category B,SUP002,200.0,300.0,30,5
         assert len(rows) == 2
         assert rows[0]['product_id'] == 'TEST001'
         assert rows[1]['product_id'] == 'TEST002'
-        assert rows[0]['_row_num'] == 1
-        assert rows[1]['_row_num'] == 2
+        assert rows[0]['_row_num'] == 2
+        assert rows[1]['_row_num'] == 3
+
+    def test_parse_file_rejects_empty_malformed_and_mislabeled_files(self):
+        empty_rows, empty_errors = self.import_service.parse_file(
+            b'', 'suppliers.csv', 'suppliers'
+        )
+        malformed_rows, malformed_errors = self.import_service.parse_file(
+            b'supplier_id,name\nSUP002,"unfinished',
+            'suppliers.csv',
+            'suppliers',
+        )
+        mislabeled_rows, mislabeled_errors = self.import_service.parse_file(
+            b'supplier_id,name\nSUP002,New Supplier\n',
+            'not_a_workbook.xlsx',
+            'suppliers',
+        )
+
+        assert empty_rows == []
+        assert 'empty' in empty_errors[0].lower()
+        assert malformed_rows == []
+        assert 'malformed' in malformed_errors[0].lower()
+        assert mislabeled_rows == []
+        assert 'valid xlsx' in mislabeled_errors[0].lower()
+
+    def test_parse_file_rejects_bad_headers_and_unexpected_encoding(self):
+        duplicate_headers = self.import_service.parse_file(
+            b'supplier_id,name,Name\nSUP002,New Supplier,Again\n',
+            'suppliers.csv',
+            'suppliers',
+        )
+        missing_headers = self.import_service.parse_file(
+            b'supplier_id,email\nSUP002,new@example.test\n',
+            'suppliers.csv',
+            'suppliers',
+        )
+        unexpected_encoding = self.import_service.parse_file(
+            b'\xff\xfes\x00u\x00p\x00p\x00l\x00i\x00e\x00r\x00_\x00i\x00d\x00',
+            'suppliers.csv',
+            'suppliers',
+        )
+
+        assert duplicate_headers[0] == []
+        assert 'duplicate column headers' in duplicate_headers[1][0].lower()
+        assert missing_headers[0] == []
+        assert 'missing required column' in missing_headers[1][0].lower()
+        assert unexpected_encoding[0] == []
+        assert 'utf-8' in unexpected_encoding[1][0].lower()
+
+    def test_row_validation_reports_formula_content_and_duplicate_rows(self):
+        rows, file_errors = self.import_service.parse_file(
+            b'supplier_id,name\n'
+            b'SUP002,New Supplier\n'
+            b'SUP002,New Supplier\n'
+            b'SUP003,=HYPERLINK("https://example.test")\n',
+            'suppliers.csv',
+            'suppliers',
+        )
+
+        result = self.import_service.validate_and_preview(rows, 'suppliers')
+
+        assert file_errors == []
+        assert result.accepted == 1
+        assert result.rejected == 2
+        assert any(
+            error.row == 3 and error.field == '_row'
+            and 'Duplicate row' in error.message
+            for error in result.errors
+        )
+        assert any(
+            error.row == 4 and error.field == 'name'
+            and 'formula-like' in error.message.lower()
+            for error in result.errors
+        )
+
+    def test_duplicate_identifier_is_reported_even_if_first_row_is_invalid(self):
+        rows, file_errors = self.import_service.parse_file(
+            b'supplier_id,name,email\n'
+            b'SUP002,First Supplier,invalid-email\n'
+            b'SUP002,Second Supplier,valid@example.test\n',
+            'suppliers.csv',
+            'suppliers',
+        )
+
+        result = self.import_service.validate_and_preview(rows, 'suppliers')
+
+        assert file_errors == []
+        assert result.rejected == 2
+        assert any(
+            error.row == 3 and error.field == 'supplier_id'
+            and 'Duplicate supplier_id' in error.message
+            for error in result.errors
+        )
+
+    def test_parse_file_rejects_unsafe_filename(self):
+        rows, errors = self.import_service.parse_file(
+            b'supplier_id,name\nSUP002,New Supplier\n',
+            '..\\outside\\suppliers.csv',
+            'suppliers',
+        )
+
+        assert rows == []
+        assert 'unsupported file format' in errors[0].lower()
+
+    def test_parse_xlsx_skips_blank_rows_and_rejects_formula_cells(self):
+        from io import BytesIO
+        from openpyxl import Workbook
+
+        workbook = Workbook()
+        sheet = workbook.active
+        sheet.append(['supplier_id', 'name'])
+        sheet.append(['SUP002', 'Valid Supplier'])
+        sheet.append([None, None])
+        sheet.append(['SUP003', '=1+1'])
+        content = BytesIO()
+        workbook.save(content)
+
+        rows, file_errors = self.import_service.parse_file(
+            content.getvalue(),
+            'suppliers.xlsx',
+            'suppliers',
+        )
+        result = self.import_service.validate_and_preview(rows, 'suppliers')
+
+        assert file_errors == []
+        assert len(rows) == 2
+        assert rows[0]['_row_num'] == 2
+        assert rows[1]['_row_num'] == 4
+        assert result.accepted == 1
+        assert result.rejected == 1
+        assert any(
+            error.row == 4 and error.field == 'name'
+            and 'formula cells are not allowed' in error.message.lower()
+            for error in result.errors
+        )
 
     def test_generate_template(self):
         """Test template generation."""
@@ -680,6 +814,31 @@ class TestDemoDataService:
         assert len(records) > 0
         # 25 products * 30 days = 750 records
         assert len(records) == 750
+
+    def test_sales_generation_is_seeded_and_does_not_change_global_random_state(self):
+        end_date = datetime(2025, 1, 1)
+        state = random.getstate()
+
+        first = DemoDataService.get_sales_records(30, seed=41, end_date=end_date)
+        repeated = DemoDataService.get_sales_records(30, seed=41, end_date=end_date)
+        other_seed = DemoDataService.get_sales_records(30, seed=42, end_date=end_date)
+
+        assert random.getstate() == state
+        assert first == repeated
+        assert [row['units_sold'] for row in first] != [
+            row['units_sold'] for row in other_seed
+        ]
+        assert len({row['units_sold'] for row in first}) > 1
+
+    def test_complete_demo_dataset_uses_one_repeatable_date_anchor(self):
+        as_of = datetime(2025, 1, 1)
+
+        first = DemoDataService.get_all_demo_data(seed=41, as_of=as_of)
+        repeated = DemoDataService.get_all_demo_data(seed=41, as_of=as_of)
+
+        assert first == repeated
+        assert max(row['date'] for row in first['sales_records']) == as_of
+        assert first['purchase_orders'] == repeated['purchase_orders']
 
     def test_get_purchase_orders(self):
         """Test demo purchase orders."""

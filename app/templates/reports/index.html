@@ -22,7 +22,7 @@
           <polyline points="17 8 12 3 7 8"/>
           <line x1="12" y1="3" x2="12" y2="15"/>
         </svg>
-        Scenario Comparison (CSV)
+        Standard Scenario Comparison (CSV)
       </a>
       <a href="{{ url_for('reports.export_inventory') }}" class="btn btn-secondary">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -32,7 +32,7 @@
         </svg>
         Current Inventory (CSV)
       </a>
-      <a href="{{ url_for('reports.print_report') }}" class="btn btn-secondary" target="_blank">
+      <a href="{{ url_for('reports.print_report') }}" class="btn btn-secondary" target="_blank" rel="noopener noreferrer">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <polyline points="6 9 6 2 18 2 18 9"/>
           <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/>
@@ -184,12 +184,12 @@
     <div class="card-subtitle">Visualizations from baseline simulation</div>
   </header>
   <div class="card-body">
-    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(400px, 1fr)); gap: var(--space-6);">
+    <div class="report-chart-grid">
       <div class="chart-container" style="height: 300px;">
-        <canvas id="reportSalesChart"></canvas>
+        <canvas id="reportSalesChart" role="img" aria-label="Daily revenue, gross profit, and unmet demand in the baseline simulation"></canvas>
       </div>
       <div class="chart-container" style="height: 300px;">
-        <canvas id="reportInventoryChart"></canvas>
+        <canvas id="reportInventoryChart" role="img" aria-label="Revenue, profit, and unmet demand by product in the baseline simulation"></canvas>
       </div>
     </div>
   </div>

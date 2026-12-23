@@ -84,7 +84,7 @@ This enables:
 Only the explicit `demo-user` session uses `DemoDataService`. Authenticated business users read records filtered by their associated `business_id`; a missing or unavailable business does not fall back to demo data. Demo users can preview imports but cannot persist them.
 
 ### Business Data Imports
-Imports support the selectable products, suppliers, sales, and purchase-order schemas in CSV and XLSX. Combined workbooks use the selected entity's matching sheet. Imports are append-only: existing records are never replaced. Each confirmation is revalidated against current business data, repeated file submissions are blocked by a business-scoped content hash, and unique compound indexes protect logical record keys. MongoDB transactions are not assumed; if an insert fails, the importer deletes only the exact IDs it planned to insert and reports if rollback itself is incomplete.
+Imports support the selectable products, suppliers, sales, and purchase-order schemas in UTF-8 CSV and XLSX. Combined workbooks use the selected entity's matching sheet. Files are limited to 10 MiB and 10,000 data rows; duplicate, missing, and unexpected headers are rejected, and malformed rows, duplicate records, invalid references, and formula-like cells are reported before confirmation. Imports are append-only: existing records are never replaced. Each confirmation is revalidated against current business data, repeated file submissions are blocked by a business-scoped content hash, and unique compound indexes protect logical record keys. MongoDB transactions are not assumed; if an insert fails, the importer deletes only the exact IDs it planned to insert and reports if rollback itself is incomplete.
 
 ## Data Flow
 
@@ -118,7 +118,7 @@ POST /import/preview
     → import_bp.preview_import()
     → ImportService.parse_file()
     → ImportService.validate_and_preview()
-    → Returns {accepted, rejected, errors, preview_data}
+    → Returns file-level errors separately from row-specific {accepted, rejected, errors, preview_data}
 
 POST /import/confirm
     → require an active, authorized business and supported import role
@@ -126,6 +126,43 @@ POST /import/confirm
     → reserve an idempotency record and enforce business-scoped unique keys
     → insert model-shaped documents; roll back only this request's inserted IDs on failure
 ```
+
+### AI Advisor Data Flow (Audit Baseline)
+```
+GET /advisor/ or POST /advisor/ask
+    → require an authenticated session
+    → BusinessDataService.get_current_data()
+    → active user's business_id-scoped records, or demo data for the explicit demo-user
+    → create default 30-day ScenarioAssumptions
+    → run a new SimulationEngine baseline (saved scenarios are not loaded)
+    → send a compact metric summary to OpenAI, or use the rule-based response
+```
+
+The question endpoint accepts a question only; it does not accept a business or
+scenario identifier. Thus a caller cannot select another tenant's data through this
+route, and no previously saved scenario is implied by a response. At audit time,
+OpenAI received calculated baseline metrics but not the assumptions, while rule-based
+responses included generic what-if claims that were not simulated. Provider errors
+also did not use the rule-based fallback.
+
+### AI Advisor Data Flow (Issue 17)
+The advisor still loads through `BusinessDataService`, so business requests remain
+scoped to the authenticated user's active business; only the explicit demo session
+uses demo data. Each request runs a fresh 30-day baseline using the current business
+data and records the `SimulationResult` assumptions. The advisor does not read saved
+scenarios and does not accept a business or scenario selector. If products are
+missing or a baseline cannot be calculated, it reports that no simulation is
+available instead of presenting zeroes as results.
+
+OpenAI receives an allow-listed set of baseline metrics, the structured assumptions,
+and up to ten at-risk product summaries. Its output is restricted to qualitative
+recommendation, trade-off, and next-action text. The server supplies the displayed
+metrics, assumptions, and “no alternative scenario was run” comparison directly
+from the simulation; generated output cannot replace those fields. Quantified or
+unrun-scenario claims in the generated advice are rejected. Missing credentials,
+timeouts, rate limits, provider errors, and invalid output use the rule-based answer.
+Logs include only the exception type, never the API key, prompt, or business payload.
+Recommendations remain suggestions; simulation results are not guaranteed outcomes.
 
 ## Database Schema
 
@@ -191,20 +228,23 @@ products = mongo.db.products.find({'business_id': ObjectId(business_id)})
 ### Environment Variables
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `SECRET_KEY` | Yes (prod) | dev key | Flask session secret |
-| `MONGO_URI` | No | localhost | Canonical MongoDB connection string |
+| `SECRET_KEY` | Yes (prod) | local-only dev key | Flask session secret; production needs a non-placeholder, high-variety key of at least 32 characters |
+| `MONGO_URI` | Yes (prod) | localhost | Canonical MongoDB connection string; legacy fallback remains supported |
 | `MONGODB_URI` | No | - | Legacy fallback for MONGO_URI |
 | `MONGODB_DB_NAME` | No | flowtwin | Database name |
 | `FLASK_ENV` | No | development | Environment name |
-| `DEMO_MODE_ENABLED` | No | true | Enable demo dataset |
+| `DEMO_MODE_ENABLED` | No | true in development | Enable demo dataset; forcibly disabled in production |
+| `SESSION_COOKIE_SECURE` | No | false in development | Secure cookie flag; forcibly enabled in production |
+| `FLASK_DEBUG` | No | false | Must not enable debug mode in production |
 | `AI_ADVISOR_PROVIDER` | No | rule-based | AI provider type |
 | `OPENAI_API_KEY` | No | - | OpenAI API key |
 | `ANTHROPIC_API_KEY` | No | - | Anthropic API key |
 
 ### Configuration Classes
 - `DevelopmentConfig`: Debug=True, demo mode, local MongoDB
-- `TestingConfig`: In-memory, CSRF disabled, test database
-- `ProductionConfig`: Debug=False, secure cookies, required secrets
+- `TestingConfig`: local test database, CSRF disabled, isolated from external MongoDB environment settings
+- `ProductionConfig`: Debug=False, secure cookies, no demo mode, validated secret and required MongoDB URI
+- Unknown `FLASK_ENV` values fail startup instead of falling back to development.
 
 ## Deployment Considerations
 
@@ -222,7 +262,8 @@ python app.py
 - Set `FLASK_ENV=production`
 - Configure `SECRET_KEY` and `MONGO_URI`
 - `MONGO_URI` wins if both `MONGO_URI` and legacy `MONGODB_URI` are set
-- Enable HTTPS and `SESSION_COOKIE_SECURE=true`
+- Use a generated secret of at least 32 characters; production rejects placeholders and low-variety values.
+- Production enforces secure session cookies, disables demo mode, and rejects `FLASK_DEBUG=true`.
 - Run behind reverse proxy (Nginx)
 
 ### Docker (Future)

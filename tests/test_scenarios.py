@@ -7,6 +7,7 @@ import pytest
 from bson import ObjectId
 
 from app.models.user import User
+from app.routes import dashboard as dashboard_module
 from app.routes import scenarios as scenarios_module
 from app.services.business_data import BusinessDataService
 
@@ -225,6 +226,42 @@ def test_alternatives_can_be_saved_compared_and_explicitly_updated(scenario_cont
     rerun = client.post(f'/scenarios/rerun/{alternative_id}', json={})
     assert rerun.status_code == 200
     assert rerun.json['scenario']['result']['simulation_horizon'] == 3
+
+
+def test_dashboard_uses_saved_results_instead_of_placeholder_scenarios(
+    scenario_context, monkeypatch
+):
+    client, database, _, data = scenario_context
+    baseline = _create(client, 'Saved baseline', True)
+    alternative = _create(
+        client,
+        'Saved alternative',
+        False,
+        {'horizon_days': 3, 'demand_multiplier': 1.2},
+    )
+    assert baseline.status_code == alternative.status_code == 201
+
+    monkeypatch.setattr(
+        dashboard_module,
+        'mongo',
+        SimpleNamespace(db=database),
+    )
+    dashboard_data = deepcopy(data)
+    dashboard_data['business'] = {'name': 'Scenario Business'}
+    monkeypatch.setattr(
+        dashboard_module,
+        'get_business_data',
+        lambda: deepcopy(dashboard_data),
+    )
+
+    response = client.get('/dashboard/')
+
+    assert response.status_code == 200
+    assert b'Saved baseline' in response.data
+    assert b'Saved alternative' in response.data
+    assert b'Demand +20% Scenario' not in response.data
+    expected_profit = f"{baseline.json['scenario']['result']['gross_profit']:,.2f}"
+    assert expected_profit.encode() in response.data
 
 
 def test_validation_rejects_bad_assumptions_without_persisting(scenario_context):

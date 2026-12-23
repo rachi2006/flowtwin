@@ -1,9 +1,12 @@
 """Dashboard routes for FlowTwin."""
 
-from flask import Blueprint, render_template
+from flask import Blueprint, abort, current_app, render_template
 from flask_login import login_required
 from datetime import datetime
+from pymongo.errors import PyMongoError
 
+from app.extensions import mongo
+from app.models.scenario import Scenario
 from app.services.business_data import BusinessDataService
 from app.services.inventory import InventoryService
 
@@ -54,25 +57,31 @@ def index():
     supplier_breakdown = InventoryService.get_supplier_breakdown(enriched_products, suppliers)
     risk_distribution = InventoryService.get_risk_distribution(enriched_products)
 
-    # Recent scenarios (demo - would come from database)
-    recent_scenarios = [
-        {
-            'name': 'Baseline (Current Policy)',
-            'horizon_days': 30,
-            'status': 'completed',
-            'gross_profit': financials['gross_profit'],
-            'demand_fulfillment_rate': 0.95,
-            'run_at': datetime.now(),
-        },
-        {
-            'name': 'Demand +20% Scenario',
-            'horizon_days': 30,
-            'status': 'completed',
-            'gross_profit': financials['gross_profit'] * 1.15,
-            'demand_fulfillment_rate': 0.88,
-            'run_at': datetime.now(),
-        },
-    ]
+    recent_scenarios = []
+    if not is_demo:
+        business_id, _ = BusinessDataService.require_current_business()
+        try:
+            saved_scenarios = mongo.db.scenarios.find({
+                'business_id': business_id,
+                'status': Scenario.STATUS_COMPLETED,
+                'result': {'$ne': None},
+            })
+            recent_scenarios = [
+                Scenario.from_dict(document) for document in saved_scenarios
+            ]
+        except PyMongoError as error:
+            current_app.logger.error(
+                'Dashboard scenarios could not be loaded (%s).',
+                type(error).__name__,
+            )
+            abort(503)
+        recent_scenarios.sort(
+            key=lambda scenario: str(
+                scenario.run_at or scenario.updated_at or scenario.created_at
+            ),
+            reverse=True,
+        )
+        recent_scenarios = recent_scenarios[:5]
 
     return render_template('dashboard/index.html',
         business_name=business_name,
