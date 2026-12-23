@@ -4,7 +4,12 @@ from datetime import datetime
 
 from flask import Blueprint, abort, current_app, render_template, request, jsonify
 from flask_login import login_required
+from bson import ObjectId
+from bson.errors import InvalidId
+from pymongo.errors import PyMongoError
 
+from app.extensions import mongo
+from app.models.scenario import Scenario
 from app.services.business_data import (
     BusinessAccessError,
     BusinessDataService,
@@ -55,19 +60,81 @@ def _load_baseline_simulation():
     return data, result
 
 
+def _load_saved_scenario(scenario_id):
+    """Load a completed scenario only when it belongs to the current business."""
+    if not isinstance(scenario_id, str) or not scenario_id:
+        raise ValueError('A saved scenario ID is required.')
+
+    try:
+        scenario_object_id = ObjectId(scenario_id)
+    except (InvalidId, TypeError, ValueError):
+        raise LookupError('Saved scenario was not found.')
+
+    try:
+        business_id, _ = BusinessDataService.require_current_business()
+    except PyMongoError as error:
+        current_app.logger.error(
+            'Advisor business access check failed (%s).',
+            type(error).__name__,
+        )
+        raise BusinessDataUnavailable from error
+
+    try:
+        document = mongo.db.scenarios.find_one({
+            '_id': scenario_object_id,
+            'business_id': business_id,
+        })
+    except PyMongoError as error:
+        current_app.logger.error(
+            'Advisor scenario lookup failed (%s).',
+            type(error).__name__,
+        )
+        raise BusinessDataUnavailable from error
+
+    if (
+        document is None
+        or document.get('status') != Scenario.STATUS_COMPLETED
+        or not document.get('result')
+    ):
+        raise LookupError('Saved scenario was not found.')
+
+    return Scenario.from_dict(document)
+
+
 @advisor_bp.route('/')
 @login_required
 def index():
     """AI Business Advisor page."""
-    try:
-        _, baseline_result = _load_baseline_simulation()
-    except BusinessAccessError:
-        abort(403)
-    except BusinessDataUnavailable:
-        abort(503)
+    scenario_id = request.args.get('scenario_id')
+    scenario_context = None
+    if scenario_id:
+        try:
+            scenario = _load_saved_scenario(scenario_id)
+        except ValueError:
+            abort(400)
+        except LookupError:
+            abort(404)
+        except BusinessAccessError:
+            abort(403)
+        except BusinessDataUnavailable:
+            abort(503)
+        baseline_result = scenario.result
+        scenario_context = {
+            'id': scenario.id,
+            'name': scenario.name,
+            'is_baseline': scenario.is_baseline,
+        }
+    else:
+        try:
+            _, baseline_result = _load_baseline_simulation()
+        except BusinessAccessError:
+            abort(403)
+        except BusinessDataUnavailable:
+            abort(503)
 
     return render_template('advisor/index.html',
         baseline_result=baseline_result.to_dict() if baseline_result else None,
+        scenario_context=scenario_context,
         advisor_provider=current_app.config.get('AI_ADVISOR_PROVIDER', 'rule-based'),
     )
 
@@ -90,26 +157,49 @@ def ask_advisor():
     if len(question) > 1000:
         return jsonify({'error': 'Question must be 1000 characters or fewer'}), 400
 
+    scenario_id = payload.get('scenario_id')
+    if scenario_id is not None and not isinstance(scenario_id, str):
+        return jsonify({'error': 'Scenario ID must be text.'}), 400
+
     provider = current_app.config.get('AI_ADVISOR_PROVIDER', 'rule-based')
     if provider not in {'openai', 'rule-based'}:
         return jsonify({'error': 'The configured advisor provider is unsupported.'}), 503
 
-    try:
-        _, simulation_result = _load_baseline_simulation()
-    except BusinessAccessError:
-        return jsonify({'error': 'An authorized business account is required.'}), 403
-    except BusinessDataUnavailable:
-        return jsonify({'error': 'Business data is currently unavailable.'}), 503
+    selected_scenario = None
+    if scenario_id:
+        try:
+            selected_scenario = _load_saved_scenario(scenario_id)
+        except ValueError:
+            return jsonify({'error': 'A saved scenario ID is required.'}), 400
+        except LookupError:
+            return jsonify({'error': 'Saved scenario was not found for this business.'}), 404
+        except BusinessAccessError:
+            return jsonify({'error': 'An authorized business account is required.'}), 403
+        except BusinessDataUnavailable:
+            return jsonify({'error': 'Saved scenario data is currently unavailable.'}), 503
+        result = selected_scenario.result.to_dict()
+        result['_advisor_context'] = {
+            'kind': 'saved_scenario',
+            'scenario_name': selected_scenario.name,
+            'is_baseline': selected_scenario.is_baseline,
+        }
+    else:
+        try:
+            _, simulation_result = _load_baseline_simulation()
+        except BusinessAccessError:
+            return jsonify({'error': 'An authorized business account is required.'}), 403
+        except BusinessDataUnavailable:
+            return jsonify({'error': 'Business data is currently unavailable.'}), 503
 
-    if simulation_result is None:
-        return jsonify({
-            'response': generate_rule_based_response(question, None),
-            'provider': 'rule-based',
-            'fallback_reason': 'no_baseline_simulation',
-            'timestamp': datetime.utcnow().isoformat(),
-        })
+        if simulation_result is None:
+            return jsonify({
+                'response': generate_rule_based_response(question, None),
+                'provider': 'rule-based',
+                'fallback_reason': 'no_baseline_simulation',
+                'timestamp': datetime.utcnow().isoformat(),
+            })
+        result = simulation_result.to_dict()
 
-    result = simulation_result.to_dict()
     response = generate_rule_based_response(question, result)
     response_provider = 'rule-based'
     fallback_reason = None
@@ -147,7 +237,7 @@ def ask_advisor():
 
 
 def generate_rule_based_response(question: str, result: dict = None) -> dict:
-    """Return trusted baseline metrics and clearly labeled, conditional advice."""
+    """Return trusted simulation metrics and clearly labeled, conditional advice."""
     if not isinstance(result, dict) or not result.get('simulation_horizon'):
         return {
             'situation': 'No baseline simulation was run because business product data is unavailable.',
@@ -253,7 +343,39 @@ def generate_rule_based_response(question: str, result: dict = None) -> dict:
             'next_action': 'Run separate alternatives for your chosen objective and compare their results.',
         })
 
-    disclaimer = 'Simulated outputs are not guaranteed financial outcomes.'
+    saved_context = result.get('_advisor_context') or {}
+    if saved_context.get('kind') == 'saved_scenario':
+        scenario_name = saved_context.get('scenario_name') or 'Saved scenario'
+        scenario_kind = 'baseline' if saved_context.get('is_baseline') else 'alternative'
+        response.update({
+            'situation': (
+                f"These are stored simulation results for the {scenario_kind} "
+                f"scenario '{scenario_name}', covering {result['simulation_horizon']} days."
+            ),
+            'supporting_metrics': {
+                **response['supporting_metrics'],
+                'source': f'Saved {scenario_kind} scenario results',
+                'scenario_name': scenario_name,
+            },
+            'comparison': (
+                'This advice uses the selected saved scenario only; no new baseline-to-scenario '
+                'comparison was calculated for this advisor response.'
+            ),
+            'recommendation': (
+                'Treat these stored results as one scenario outcome, not a forecast or guarantee; '
+                'review its comparison with the baseline before changing business policy.'
+            ),
+            'tradeoffs_risks': (
+                'The saved output reflects its recorded assumptions and may not predict actual '
+                'business outcomes. Review those assumptions before acting.'
+            ),
+            'next_action': 'Open the scenario comparison to review this run against its saved baseline.',
+        })
+
+    disclaimer = (
+        'These deterministic results use fixed demand and lead-time assumptions, not '
+        'probability estimates. Simulated outputs are not guaranteed financial outcomes.'
+    )
     if disclaimer not in response['tradeoffs_risks']:
         response['tradeoffs_risks'] += ' ' + disclaimer
     return response

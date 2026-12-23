@@ -53,6 +53,24 @@
 </section>
 {% endif %}
 
+{% if not has_products %}
+<section class="empty-data-notice" role="status" aria-labelledby="emptyInventoryTitle">
+  <div>
+    <h2 id="emptyInventoryTitle">Start with your inventory</h2>
+    <p>No products have been imported yet. Import your product list to see inventory insights and run simulations using your business data.</p>
+  </div>
+  <a href="{{ url_for('import_data.import_index') }}" class="btn btn-primary">Import products</a>
+</section>
+{% elif not has_sales_records %}
+<section class="empty-data-notice" role="status" aria-labelledby="emptySalesTitle">
+  <div>
+    <h2 id="emptySalesTitle">Add sales history for better demand context</h2>
+    <p>Inventory insights are available now. Import sales history to see observed sales trends and improve demand estimates.</p>
+  </div>
+  <a href="{{ url_for('import_data.import_index') }}" class="btn btn-secondary">Import sales history</a>
+</section>
+{% endif %}
+
 <!-- KPI Grid -->
 <div class="kpi-grid dashboard-kpis" role="region" aria-label="Key Performance Indicators">
   <article class="kpi-card">
@@ -71,7 +89,7 @@
           <polyline points="23 4 23 10 17 10"/>
           <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
         </svg>
-        <span>Snapshot at {{ last_updated.strftime('%H:%M') }}</span>
+        <span>Updated {{ last_updated.strftime('%d %b %Y, %H:%M') }}</span>
       </div>
     </div>
   </article>
@@ -170,7 +188,11 @@
     </header>
     <div class="card-body">
       <div class="chart-container" style="height: 320px;">
+        {% if has_sales_records %}
         <canvas id="dailySalesChart" role="img" aria-label="Daily sales, stock cost, and gross profit for the last 30 days"></canvas>
+        {% else %}
+        <div class="chart-empty-state"><p>Import sales history to see daily revenue, cost and profit trends.</p></div>
+        {% endif %}
       </div>
     </div>
   </section>
@@ -183,7 +205,11 @@
     </header>
     <div class="card-body">
       <div class="chart-container" style="height: 320px;">
+        {% if has_products %}
         <canvas id="inventoryChart" role="img" aria-label="Top products by current inventory value at purchase cost"></canvas>
+        {% else %}
+        <div class="chart-empty-state"><p>Import products to compare stock value at purchase cost.</p></div>
+        {% endif %}
       </div>
     </div>
   </section>
@@ -195,11 +221,15 @@
   <section class="card" aria-labelledby="categoryChartTitle">
     <header class="card-header">
       <h2 class="card-title" id="categoryChartTitle">Inventory by Category</h2>
-      <div class="card-subtitle">Units and Value</div>
+      <div class="card-subtitle">Inventory value at purchase cost</div>
     </header>
     <div class="card-body">
       <div class="chart-container" style="height: 280px;">
+        {% if has_products %}
         <canvas id="categoryChart" role="img" aria-label="Inventory value by product category"></canvas>
+        {% else %}
+        <div class="chart-empty-state"><p>Import products to see inventory value by category.</p></div>
+        {% endif %}
       </div>
     </div>
   </section>
@@ -212,7 +242,11 @@
     </header>
     <div class="card-body">
       <div class="chart-container" style="height: 280px;">
+        {% if has_products %}
         <canvas id="riskChart" role="img" aria-label="Current product counts by stock risk status"></canvas>
+        {% else %}
+        <div class="chart-empty-state"><p>Import products to see stock-risk counts.</p></div>
+        {% endif %}
       </div>
     </div>
   </section>
@@ -245,7 +279,7 @@
             <tr>
               <td><code>{{ po.order_id }}</code></td>
               <td>{{ po.supplier_id }}</td>
-              <td>{{ po.expected_date.strftime('%b %d') if po.expected_date else 'TBD' }}</td>
+              <td data-sort-value="{{ po.expected_date.isoformat() if po.expected_date else '' }}">{{ po.expected_date.strftime('%d %b %Y') if po.expected_date else 'TBD' }}</td>
               <td>{{ po['items']|length }} product{% if po['items']|length != 1 %}s{% endif %}</td>
               <td class="numeric">{{ po['total_cost']|currency }}</td>
               <td><span class="badge badge-{{ po.status }}">{{ po.status.replace('_', ' ').title() }}</span></td>
@@ -299,7 +333,7 @@
               <td>{{ (sc.result.demand_fulfillment_rate * 100)|round(1) }}%</td>
               <td><span class="badge badge-{{ sc.status }}">{{ sc.status.title() }}</span></td>
               {% set scenario_time = sc.run_at or sc.updated_at %}
-              <td data-sort-value="{{ scenario_time.isoformat() }}">{{ scenario_time.strftime('%b %d %H:%M') }}</td>
+              <td data-sort-value="{{ scenario_time.isoformat() }}">{{ scenario_time.strftime('%d %b %Y, %H:%M') }}</td>
             </tr>
             {% endfor %}
           </tbody>
@@ -370,7 +404,7 @@ document.addEventListener('DOMContentLoaded', function() {
           tooltip: {
             callbacks: {
               label: function(context) {
-                return context.dataset.label + ': ₹' + context.raw.toLocaleString();
+                return context.dataset.label + ': ' + FlowTwin.formatCurrency(context.raw);
               }
             }
           }
@@ -380,7 +414,7 @@ document.addEventListener('DOMContentLoaded', function() {
             beginAtZero: true,
             ticks: {
               callback: function(value) {
-                return '₹' + value.toLocaleString();
+                return FlowTwin.formatCurrency(value);
               }
             }
           }
@@ -412,7 +446,7 @@ document.addEventListener('DOMContentLoaded', function() {
           tooltip: {
             callbacks: {
               label: function(context) {
-                return 'Value: ₹' + context.raw.toLocaleString();
+                return 'Value: ' + FlowTwin.formatCurrency(context.raw);
               }
             }
           }
@@ -422,7 +456,7 @@ document.addEventListener('DOMContentLoaded', function() {
             beginAtZero: true,
             ticks: {
               callback: function(value) {
-                return '₹' + value.toLocaleString();
+                return FlowTwin.formatCurrency(value);
               }
             }
           }
@@ -463,7 +497,7 @@ document.addEventListener('DOMContentLoaded', function() {
               label: function(context) {
                 const total = context.dataset.data.reduce((a, b) => a + b, 0);
                 const pct = ((context.raw / total) * 100).toFixed(1);
-                return context.label + ': ₹' + context.raw.toLocaleString() + ' (' + pct + '%)';
+                return context.label + ': ' + FlowTwin.formatCurrency(context.raw) + ' (' + pct + '%)';
               }
             }
           }
@@ -504,7 +538,12 @@ document.addEventListener('DOMContentLoaded', function() {
           legend: {
             position: 'right',
             labels: { boxWidth: 12, padding: 12 }
-          }
+          },
+          tooltip: {
+            callbacks: {
+              label: context => `${context.label}: ${FlowTwin.formatNumber(context.raw)} products`,
+            },
+          },
         }
       }
     });

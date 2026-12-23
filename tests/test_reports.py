@@ -1,3 +1,9 @@
+import pytest
+
+
+pytestmark = pytest.mark.integration
+
+
 def test_reports_page_renders_inventory_summary(client):
     with client.session_transaction() as session:
         session['_user_id'] = 'demo-user'

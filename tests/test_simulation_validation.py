@@ -1,5 +1,6 @@
 import pytest
 
+
 from app.models.scenario import ScenarioAssumptions
 from app.services.simulation_validation import (
     MAX_IMPORT_ROWS,
@@ -8,6 +9,9 @@ from app.services.simulation_validation import (
     validate_simulation_assumptions,
     validate_simulation_collection_sizes,
 )
+
+
+pytestmark = pytest.mark.integration
 
 
 @pytest.mark.parametrize(

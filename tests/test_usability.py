@@ -5,8 +5,16 @@ from pathlib import Path
 from copy import deepcopy
 from datetime import datetime
 
+import pytest
+
 from app.routes import inventory as inventory_module
+from app.routes import dashboard as dashboard_module
+from app.routes import reports as reports_module
 from app.services.demo_data import DemoDataService
+
+
+pytestmark = pytest.mark.integration
+
 
 def test_main_workspace_pages_share_accessible_navigation(client):
     client.post('/auth/demo')
@@ -61,6 +69,49 @@ def test_demo_dashboard_does_not_show_unsaved_placeholder_scenarios(client):
     assert response.status_code == 200
     assert b'No scenarios have been saved yet' in response.data
     assert b'Demand +20% Scenario' not in response.data
+    assert b'Sample Data' in response.data
+    assert b'Your Business Data' not in response.data
+
+
+def test_empty_business_data_has_import_guidance_in_dashboard_and_reports(
+    client, monkeypatch
+):
+    client.post('/auth/demo')
+    data = deepcopy(DemoDataService.get_all_demo_data())
+    data['products'] = []
+    data['suppliers'] = []
+    data['sales_records'] = []
+    data['purchase_orders'] = []
+    monkeypatch.setattr(dashboard_module, 'get_business_data', lambda: data)
+    monkeypatch.setattr(reports_module, 'get_business_data', lambda: data)
+
+    dashboard = client.get('/dashboard/')
+    report = client.get('/reports/')
+    printable_report = client.get('/reports/print')
+    comparison_export = client.get('/reports/export/comparison')
+
+    assert dashboard.status_code == 200
+    assert b'Start with your inventory' in dashboard.data
+    assert b'Import products' in dashboard.data
+    assert b'id="dailySalesChart"' not in dashboard.data
+    assert b'id="inventoryChart"' not in dashboard.data
+    assert report.status_code == 200
+    assert b'No product data to report yet' in report.data
+    assert b'id="reportSalesChart"' not in report.data
+    assert printable_report.status_code == 200
+    assert b'No product data to report yet' in printable_report.data
+    assert b'id="printSalesChart"' not in printable_report.data
+    assert comparison_export.status_code == 302
+
+
+def test_print_report_identifies_demo_dataset(client):
+    client.post('/auth/demo')
+
+    response = client.get('/reports/print')
+
+    assert response.status_code == 200
+    assert b'Sample demo dataset' in response.data
+    assert b'Demo Dataset (Indian Grocery Store)' not in response.data
 
 
 def test_below_reorder_filter_and_malformed_pagination_are_handled(client, monkeypatch):
@@ -120,6 +171,8 @@ def test_scenario_comparison_selection_has_a_real_show_and_reset_flow(client):
     assert b'comparisonStatus' in response.data
     assert b'requires API implementation' not in response.data
     assert b'alert(' not in response.data
+    assert b'No saved scenario results yet' in response.data
+    assert b'Metrics Comparison' not in response.data
 
 
 def test_sample_csv_files_pass_the_real_import_preview(client):

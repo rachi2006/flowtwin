@@ -77,7 +77,7 @@
             <option value="configured" selected>Product's configured daily demand</option>
             <option value="moving_average">7-day moving average (when history is sufficient)</option>
           </select>
-          <div class="form-help">The moving average uses historical sales and falls back to configured demand when fewer than 7 calendar days are available.</div>
+          <div class="form-help">A 7-calendar-day point estimate; missing dates between sales records count as zero. It has no explicit trend, seasonality or stale-data adjustment. Fewer than 7 days uses configured demand. This is enough to calculate an estimate, not evidence that it is reliable.</div>
         </div>
 
         <details class="advanced-settings">
@@ -94,7 +94,7 @@
           <label class="form-label" for="demand_multiplier">Customer demand</label>
           <div style="display: flex; align-items: center; gap: var(--space-3);">
             <input type="range" id="demand_multiplier" name="demand_multiplier" min="0.1" max="3.0" step="0.05" value="1.0" style="flex: 1;">
-            <span id="demandMultiplierValue" style="width: 50px; text-align: right; font-family: var(--font-mono); font-weight: var(--font-weight-semibold);">1.00x</span>
+            <output id="demandMultiplierValue" for="demand_multiplier" aria-live="polite" style="width: 58px; text-align: right; font-family: var(--font-mono); font-weight: var(--font-weight-semibold);">1.00x</output>
           </div>
           <div class="form-help">1.0 = baseline demand. 1.2 = 20% increase.</div>
         </div>
@@ -113,13 +113,13 @@
           <div class="form-help">Assumed constant elasticity, not measured customer behavior. At -0.5, a 10% price increase reduces expected demand by about 4.7%; prices must remain positive.</div>
         </div>
 
-        <div class="form-group">
-          <label class="form-label">Demand Spike (One-time)</label>
+        <fieldset class="form-group fieldset-reset">
+          <legend class="form-label">Demand spike (one-time)</legend>
           <div class="form-row">
             <div class="form-group" style="margin-bottom: 0;">
               <label class="form-label" for="spike_day">Day</label>
               <input type="number" id="spike_day" name="spike_day" class="form-input" placeholder="e.g., 15" min="1" max="60">
-            </div>
+            </fieldset>
             <div class="form-group" style="margin-bottom: 0;">
               <label class="form-label" for="spike_multiplier">Multiplier</label>
               <input type="number" id="spike_multiplier" name="spike_multiplier" class="form-input" placeholder="e.g., 2.0" step="0.1" min="1">
@@ -137,7 +137,7 @@
           <label class="form-label" for="lead_time_multiplier">Delivery time</label>
           <div style="display: flex; align-items: center; gap: var(--space-3);">
             <input type="range" id="lead_time_multiplier" name="lead_time_multiplier" min="0.5" max="5.0" step="0.1" value="1.0" style="flex: 1;">
-            <span id="leadTimeMultiplierValue" style="width: 50px; text-align: right; font-family: var(--font-mono); font-weight: var(--font-weight-semibold);">1.0x</span>
+            <output id="leadTimeMultiplierValue" for="lead_time_multiplier" aria-live="polite" style="width: 58px; text-align: right; font-family: var(--font-mono); font-weight: var(--font-weight-semibold);">1.0x</output>
           </div>
           <div class="form-help">Applies to all suppliers. 2.0 = double lead times.</div>
         </div>
@@ -151,16 +151,18 @@
           <label class="form-label" for="selling_price_multiplier">Your selling price</label>
           <div style="display: flex; align-items: center; gap: var(--space-3);">
             <input type="range" id="selling_price_multiplier" name="selling_price_multiplier" min="0.5" max="2.0" step="0.05" value="1.0" style="flex: 1;">
-            <span id="sellingPriceMultiplierValue" style="width: 50px; text-align: right; font-family: var(--font-mono); font-weight: var(--font-weight-semibold);">1.00x</span>
+            <output id="sellingPriceMultiplierValue" for="selling_price_multiplier" aria-live="polite" style="width: 58px; text-align: right; font-family: var(--font-mono); font-weight: var(--font-weight-semibold);">1.00x</output>
           </div>
+          <div class="form-help">Scales each product's base selling price; it is a scenario assumption, not a price recommendation.</div>
         </div>
 
         <div class="form-group">
           <label class="form-label" for="purchase_cost_multiplier">What you pay suppliers</label>
           <div style="display: flex; align-items: center; gap: var(--space-3);">
             <input type="range" id="purchase_cost_multiplier" name="purchase_cost_multiplier" min="0.5" max="2.0" step="0.05" value="1.0" style="flex: 1;">
-            <span id="purchaseCostMultiplierValue" style="width: 50px; text-align: right; font-family: var(--font-mono); font-weight: var(--font-weight-semibold);">1.00x</span>
+            <output id="purchaseCostMultiplierValue" for="purchase_cost_multiplier" aria-live="polite" style="width: 58px; text-align: right; font-family: var(--font-mono); font-weight: var(--font-weight-semibold);">1.00x</output>
           </div>
+          <div class="form-help">Scales supplier unit costs during this simulation.</div>
         </div>
 
         <hr style="border-color: var(--color-border-subtle); margin: var(--space-4) 0;">
@@ -172,24 +174,27 @@
           <label class="form-label" for="safety_stock_multiplier">Extra stock kept as a buffer</label>
           <div style="display: flex; align-items: center; gap: var(--space-3);">
             <input type="range" id="safety_stock_multiplier" name="safety_stock_multiplier" min="0" max="3.0" step="0.1" value="1.0" style="flex: 1;">
-            <span id="safetyStockMultiplierValue" style="width: 50px; text-align: right; font-family: var(--font-mono); font-weight: var(--font-weight-semibold);">1.0x</span>
+            <output id="safetyStockMultiplierValue" for="safety_stock_multiplier" aria-live="polite" style="width: 58px; text-align: right; font-family: var(--font-mono); font-weight: var(--font-weight-semibold);">1.0x</output>
           </div>
+          <div class="form-help">Scales the safety-stock buffer used by the reorder policy; 0 removes that buffer.</div>
         </div>
 
         <div class="form-group">
           <label class="form-label" for="reorder_point_multiplier">When to reorder</label>
           <div style="display: flex; align-items: center; gap: var(--space-3);">
             <input type="range" id="reorder_point_multiplier" name="reorder_point_multiplier" min="0.5" max="2.0" step="0.05" value="1.0" style="flex: 1;">
-            <span id="reorderPointMultiplierValue" style="width: 50px; text-align: right; font-family: var(--font-mono); font-weight: var(--font-weight-semibold);">1.0x</span>
+            <output id="reorderPointMultiplierValue" for="reorder_point_multiplier" aria-live="polite" style="width: 58px; text-align: right; font-family: var(--font-mono); font-weight: var(--font-weight-semibold);">1.0x</output>
           </div>
+          <div class="form-help">Scales the stock level that triggers a reorder; it does not change current inventory.</div>
         </div>
 
         <div class="form-group">
           <label class="form-label" for="order_quantity_multiplier">How much to order</label>
           <div style="display: flex; align-items: center; gap: var(--space-3);">
             <input type="range" id="order_quantity_multiplier" name="order_quantity_multiplier" min="0.5" max="3.0" step="0.1" value="1.0" style="flex: 1;">
-            <span id="orderQuantityMultiplierValue" style="width: 50px; text-align: right; font-family: var(--font-mono); font-weight: var(--font-weight-semibold);">1.0x</span>
+            <output id="orderQuantityMultiplierValue" for="order_quantity_multiplier" aria-live="polite" style="width: 58px; text-align: right; font-family: var(--font-mono); font-weight: var(--font-weight-semibold);">1.0x</output>
           </div>
+          <div class="form-help">Scales the quantity purchased when a reorder is triggered; larger orders may increase cash requirements.</div>
         </div>
 
           </div>
@@ -219,19 +224,23 @@
     </header>
     <div class="card-body">
       <div id="simulationError" class="simulation-error" role="alert" hidden></div>
+      <aside class="form-help" role="note" style="margin-bottom: var(--space-4); padding: var(--space-3); background: var(--color-info-bg); border-radius: var(--radius-md);">
+        <strong>How to read these results:</strong> Each run is one deterministic outcome from the selected inputs, not a probability forecast, confidence interval, statistical expected-value estimate or worst-case bound. Configured demand or the moving-average point estimate is treated as fixed daily demand (then rounded to whole units); supplier lead times are fixed assumptions. The demand and delivery presets are illustrative stress tests, not likelihoods. Compare demand and lead-time alternatives to see how unmet demand, stockout days, gross profit, ending stock and cash needs change. Existing open orders with expected dates keep those dates.
+      </aside>
       <details id="demandForecastDetails" class="advanced-settings" hidden>
         <summary>
           <span>Forecast and holdout evaluation</span>
-          <small>Moving average compared with a last-day naive forecast</small>
+          <small>Final 7 days held out; MAE is units/day and WAPE is percent</small>
         </summary>
+        <p class="form-help">Each holdout prediction uses only the prior 7 calendar days. Evaluation needs at least 14 calendar days; having 7 days only enables a point estimate, not a reliability claim. MAE and WAPE describe past holdout errors, not future error bounds or guarantees. WAPE is unavailable when holdout demand is zero.</p>
         <div class="table-container">
           <table class="table">
             <thead>
               <tr>
                 <th>Product</th>
                 <th>Demand used</th>
-                <th>Moving average (MAE / WAPE)</th>
-                <th>Naive last day (MAE / WAPE)</th>
+                <th>Moving average (MAE units/day / WAPE)</th>
+                <th>Last-day baseline (MAE units/day / WAPE)</th>
                 <th>Evaluation</th>
               </tr>
             </thead>
@@ -276,7 +285,7 @@
 
         <div class="tab-panel" role="tabpanel" id="products" aria-labelledby="products-tab" tabindex="0">
           <div class="chart-container" style="height: 350px;">
-            <canvas id="productsChart" role="img" aria-label="Simulation results by product"></canvas>
+            <canvas id="productsChart" role="img" aria-label="Revenue and gross profit by product in the simulation"></canvas>
           </div>
         </div>
 
@@ -584,7 +593,7 @@ document.addEventListener('DOMContentLoaded', function() {
   function displayResults(result, demandForecast) {
     emptyState.style.display = 'none';
     resultsContent.style.display = 'block';
-    resultsSubtitle.textContent = `Simulation covers ${result.simulation_horizon} days • based on your chosen assumptions`;
+    resultsSubtitle.textContent = `One deterministic ${result.simulation_horizon}-day outcome from your assumptions; actual results may differ`;
     renderDemandForecast(demandForecast);
 
     // KPIs
@@ -636,21 +645,30 @@ document.addEventListener('DOMContentLoaded', function() {
       FlowTwin.createChart('timeseriesChart', {
         type: 'line',
         data: {
-          labels: daily.map(d => d.date.substring(5)), // MM-DD
+          labels: daily.map(d => FlowTwin.formatDate(d.date)),
           datasets: [
-            { label: 'Revenue', data: daily.map(d => d.total_revenue), borderColor: '#10b981', backgroundColor: 'rgba(16,185,129,0.1)', fill: true, tension: 0.3, pointRadius: 0, pointHoverRadius: 4, yAxisID: 'y' },
-            { label: 'Gross Profit', data: daily.map(d => d.gross_profit), borderColor: '#06d6a0', backgroundColor: 'rgba(6,214,160,0.1)', fill: true, tension: 0.3, pointRadius: 0, pointHoverRadius: 4, yAxisID: 'y' },
-            { label: 'Supplier cash payments', data: daily.map(d => d.total_purchasing), borderColor: '#8b5cf6', backgroundColor: 'rgba(139,92,246,0.1)', fill: true, tension: 0.3, pointRadius: 0, pointHoverRadius: 4, yAxisID: 'y' },
-            { label: 'Purchase commitments', data: daily.map(d => d.purchase_commitments), borderColor: '#0ea5e9', backgroundColor: 'rgba(14,165,233,0.1)', fill: false, tension: 0.3, pointRadius: 0, pointHoverRadius: 4, yAxisID: 'y' },
+            { label: 'Revenue', data: daily.map(d => d.total_revenue), borderColor: '#16744a', backgroundColor: 'rgba(22,116,74,0.1)', fill: true, tension: 0.3, pointRadius: 0, pointHoverRadius: 4, yAxisID: 'y' },
+            { label: 'Gross Profit', data: daily.map(d => d.gross_profit), borderColor: '#2766a8', backgroundColor: 'rgba(39,102,168,0.1)', fill: true, tension: 0.3, pointRadius: 0, pointHoverRadius: 4, yAxisID: 'y' },
+            { label: 'Supplier cash payments', data: daily.map(d => d.total_purchasing), borderColor: '#8a5508', backgroundColor: 'rgba(138,85,8,0.1)', fill: true, tension: 0.3, pointRadius: 0, pointHoverRadius: 4, yAxisID: 'y' },
+            { label: 'Purchase commitments', data: daily.map(d => d.purchase_commitments), borderColor: '#536158', backgroundColor: 'rgba(83,97,88,0.1)', fill: false, tension: 0.3, pointRadius: 0, pointHoverRadius: 4, yAxisID: 'y' },
             { label: 'Ending Stock', data: daily.map(d => d.ending_stock), borderColor: '#3b82f6', backgroundColor: 'rgba(59,130,246,0.1)', fill: false, tension: 0.3, pointRadius: 0, pointHoverRadius: 4, yAxisID: 'y1', borderDash: [5, 5] },
-            { label: 'Unmet Demand', data: daily.map(d => d.total_unmet), borderColor: '#ef4444', backgroundColor: 'rgba(239,68,68,0.1)', fill: true, tension: 0.3, pointRadius: 0, pointHoverRadius: 4, yAxisID: 'y1' },
+            { label: 'Unmet Demand', data: daily.map(d => d.total_unmet), borderColor: '#c83d3d', backgroundColor: 'rgba(200,61,61,0.1)', fill: true, tension: 0.3, pointRadius: 0, pointHoverRadius: 4, yAxisID: 'y1' },
           ]
         },
         options: {
           scales: {
-            y: { type: 'linear', position: 'left', beginAtZero: true, title: { display: true, text: '₹', color: '#64748b', font: { size: 11 } }, grid: { color: '#e5eae6' }, ticks: { color: '#64748b', callback: v => '₹' + v.toLocaleString() } },
-            y1: { type: 'linear', position: 'right', beginAtZero: true, title: { display: true, text: 'Units', color: '#64748b', font: { size: 11 } }, grid: { drawOnChartArea: false }, ticks: { color: '#64748b' } },
-            x: { grid: { color: '#e5eae6' }, ticks: { color: '#64748b' } },
+            y: { type: 'linear', position: 'left', beginAtZero: true, title: { display: true, text: 'Amount (₹)', color: '#5d6b62', font: { size: 11 } }, grid: { color: '#e5eae6' }, ticks: { color: '#5d6b62', callback: v => FlowTwin.formatCurrency(v) } },
+            y1: { type: 'linear', position: 'right', beginAtZero: true, title: { display: true, text: 'Units', color: '#5d6b62', font: { size: 11 } }, grid: { drawOnChartArea: false }, ticks: { color: '#5d6b62' } },
+            x: { title: { display: true, text: 'Simulation day', color: '#5d6b62' }, grid: { color: '#e5eae6' }, ticks: { color: '#5d6b62' } },
+          },
+          plugins: {
+            tooltip: {
+              callbacks: {
+                label: context => context.dataset.yAxisID === 'y1'
+                  ? `${context.dataset.label}: ${FlowTwin.formatNumber(context.raw)} units`
+                  : `${context.dataset.label}: ${FlowTwin.formatCurrency(context.raw)}`,
+              },
+            },
           }
         }
       });
@@ -665,16 +683,23 @@ document.addEventListener('DOMContentLoaded', function() {
       FlowTwin.createChart('cashflowChart', {
         type: 'line',
         data: {
-          labels: daily.map(d => d.date.substring(5)),
+          labels: daily.map(d => FlowTwin.formatDate(d.date)),
           datasets: [
-            { label: 'Daily Net Cash Flow', data: daily.map(d => d.net_cash_flow), borderColor: '#06d6a0', backgroundColor: 'rgba(6,214,160,0.1)', fill: true, tension: 0.3, pointRadius: 0, pointHoverRadius: 4, yAxisID: 'y' },
+            { label: 'Daily Net Cash Flow', data: daily.map(d => d.net_cash_flow), borderColor: '#16744a', backgroundColor: 'rgba(22,116,74,0.1)', fill: true, tension: 0.3, pointRadius: 0, pointHoverRadius: 4, yAxisID: 'y' },
             { label: 'Cumulative', data: cumulative, borderColor: '#3b82f6', backgroundColor: 'rgba(59,130,246,0.1)', fill: true, tension: 0.3, pointRadius: 0, pointHoverRadius: 4, yAxisID: 'y', borderWidth: 2 },
           ]
         },
         options: {
           scales: {
-            y: { type: 'linear', position: 'left', title: { display: true, text: '₹', color: '#64748b', font: { size: 11 } }, grid: { color: '#e5eae6' }, ticks: { color: '#64748b', callback: v => '₹' + v.toLocaleString() } },
-            x: { grid: { color: '#e5eae6' }, ticks: { color: '#64748b' } },
+            y: { type: 'linear', position: 'left', title: { display: true, text: 'Amount (₹)', color: '#5d6b62', font: { size: 11 } }, grid: { color: '#e5eae6' }, ticks: { color: '#5d6b62', callback: v => FlowTwin.formatCurrency(v) } },
+            x: { title: { display: true, text: 'Simulation day', color: '#5d6b62' }, grid: { color: '#e5eae6' }, ticks: { color: '#5d6b62' } },
+          },
+          plugins: {
+            tooltip: {
+              callbacks: {
+                label: context => `${context.dataset.label}: ${FlowTwin.formatCurrency(context.raw)}`,
+              },
+            },
           }
         }
       });
@@ -689,16 +714,22 @@ document.addEventListener('DOMContentLoaded', function() {
         data: {
           labels: topProducts.map(p => p.name.length > 20 ? p.name.substring(0,20)+'…' : p.name),
           datasets: [
-            { label: 'Revenue', data: topProducts.map(p => p.total_revenue), backgroundColor: 'rgba(16,185,129,0.7)', borderColor: '#10b981', borderWidth: 1, borderRadius: 4 },
-            { label: 'Gross Profit', data: topProducts.map(p => p.gross_profit), backgroundColor: 'rgba(6,214,160,0.7)', borderColor: '#06d6a0', borderWidth: 1, borderRadius: 4 },
-            { label: 'Unmet Demand', data: topProducts.map(p => p.total_unmet), backgroundColor: 'rgba(239,68,68,0.7)', borderColor: '#ef4444', borderWidth: 1, borderRadius: 4 },
+            { label: 'Revenue', data: topProducts.map(p => p.total_revenue), backgroundColor: 'rgba(22,116,74,0.7)', borderColor: '#16744a', borderWidth: 1, borderRadius: 4 },
+            { label: 'Gross Profit', data: topProducts.map(p => p.gross_profit), backgroundColor: 'rgba(39,102,168,0.7)', borderColor: '#2766a8', borderWidth: 1, borderRadius: 4 },
           ]
         },
         options: {
           indexAxis: 'y',
           scales: {
-            x: { beginAtZero: true, grid: { color: '#e5eae6' }, ticks: { color: '#64748b', callback: v => '₹' + v.toLocaleString() } },
-            y: { grid: { color: '#e5eae6' }, ticks: { color: '#64748b' } },
+            x: { beginAtZero: true, title: { display: true, text: 'Amount (₹)', color: '#5d6b62' }, grid: { color: '#e5eae6' }, ticks: { color: '#5d6b62', callback: v => FlowTwin.formatCurrency(v) } },
+            y: { title: { display: true, text: 'Product', color: '#5d6b62' }, grid: { color: '#e5eae6' }, ticks: { color: '#5d6b62' } },
+          },
+          plugins: {
+            tooltip: {
+              callbacks: {
+                label: context => `${context.dataset.label}: ${FlowTwin.formatCurrency(context.raw)}`,
+              },
+            },
           }
         }
       });
@@ -743,7 +774,7 @@ document.addEventListener('DOMContentLoaded', function() {
       row.insertCell().textContent = formatMetrics(naive);
       row.insertCell().textContent = product.evaluation.status === 'evaluated'
         ? `${product.evaluation.evaluated_days} rolling one-day holdout days`
-        : `Insufficient holdout history (${product.history_days} calendar days available)`;
+        : `No holdout check: needs ${report.window_days + report.evaluation_test_days} days; ${product.history_days} available`;
     });
   }
 });

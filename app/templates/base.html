@@ -158,8 +158,8 @@
 
                 <div class="topbar-actions">
                     {% if current_user.is_authenticated %}
-                    <span class="demo-badge {% if demo_mode %}demo-mode{% endif %}">
-                        {% if demo_mode %}Demo Mode{% else %}Live Data{% endif %}
+                    <span class="demo-badge {% if demo_session %}demo-mode{% endif %}" aria-label="{% if demo_session %}Showing Sample Data in Demo Mode{% else %}Showing your business data{% endif %}">
+                        {% if demo_session %}Demo Mode{% else %}Your Business Data{% endif %}
                     </span>
                     {% endif %}
                 </div>

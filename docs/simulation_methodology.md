@@ -53,7 +53,9 @@ fall back to configured demand. Every observed value, including unusually high s
 is retained without clipping; a recent spike can therefore raise the forecast until it
 leaves the seven-day window. Zero-sale periods stay zero. Forecasting produces one
 constant expected daily demand for the deterministic simulation, not daily stochastic
-values or prediction intervals.
+values or prediction intervals. The forecast date is the day after the latest sales
+date, but old observations are not aged or discounted; the method has no explicit trend,
+seasonality, promotion, or weekday model.
 
 The optional forecast is passed to the simulation as a separate
 `demand_forecasts` mapping from product ID to units per day. The engine only overrides
@@ -70,6 +72,53 @@ contains nonzero total actual demand; otherwise it is unavailable because its de
 is zero. Percentage errors are not meaningful for zero-demand products. No uncertainty
 estimate is produced. Evaluation requires at least seven training days plus seven
 holdout days; shorter histories are marked insufficient.
+
+## Interpreting Forecast and Scenario Results
+
+The moving average is a deterministic point estimate, not a predictive distribution.
+When selected, the next-day estimate is reused as the base daily demand across the
+entire simulation horizon, with explicit demand multipliers and spikes applied. The
+engine rounds daily expected demand to whole units. No prediction interval, percentile,
+probability of stockout, statistical expected-value estimate, or worst-case bound is
+calculated.
+Seven calendar days are sufficient to calculate the point estimate, but not to claim
+that it is reliable. A holdout evaluation needs 14 calendar days (seven training days
+and seven test days); that retrospective score is not a bound on future error. Gaps
+between the first and last imported sales dates are treated as zero sales, so incomplete
+imports can bias both the point estimate and its evaluation.
+
+The optional holdout table reports MAE in units per day and WAPE as a percentage of
+actual holdout units. It compares the moving average with a last-observed-day baseline.
+WAPE is undefined when total holdout demand is zero. A lower error on this short period
+does not establish that one method will remain more accurate.
+
+The default simulation and the optional forecast-based simulation are deterministic
+what-if calculations. Product demand is held fixed apart from the chosen multipliers,
+price-elasticity formula, and explicit demand spikes. Supplier lead time is also fixed
+at the stored value multiplied or overridden by the selected scenario. Existing open
+purchase orders with explicit expected dates retain those dates; the lead-time setting
+affects new simulated replenishment orders and open orders whose expected date is
+missing. Longer lead times can delay replenishment and increase demand exposure before
+arrival. Higher demand can increase unmet demand and lost sales when stock is limited;
+the same inputs also affect replenishment quantities, ending stock, purchase
+commitments, cash requirements, revenue, and gross profit. The model calculates these
+effects for the stated inputs; it does not estimate how likely those inputs are.
+
+The built-in demand and lead-time presets are deterministic stress tests, not
+probability-weighted expected outcomes or worst-case bounds. Compare alternatives over
+the same dataset, horizon, start date, and methodology, and inspect demand met,
+stockout days, gross profit, ending inventory, and cash metrics. There is no empirical
+lead-time distribution or modeled stochastic demand process from which to justify
+sampling, so the application intentionally does not run Monte Carlo simulations.
+
+As a code-level smoke evaluation, the seeded demo dataset was anchored to 2026-12-23
+and evaluated on its final seven of 60 generated calendar days for 25 products. All
+25 had enough history for the holdout. The unweighted mean per-product MAE was
+1.10 units/day for the moving average and 1.36 for the last-day baseline; the moving
+average had lower MAE for 16 of 25 products. Mean per-product WAPE was 17.59%.
+These are results on generated demo sales, not independent evidence of real-business
+forecast accuracy; business-specific holdout results should be reviewed before using
+the method.
 
 ## Core Philosophy
 

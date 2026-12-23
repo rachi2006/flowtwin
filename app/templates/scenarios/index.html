@@ -55,7 +55,7 @@
 <section class="page-intro" aria-labelledby="scenarioIntroTitle">
   <span class="eyebrow">COMPARE POSSIBLE OUTCOMES</span>
   <h2 id="scenarioIntroTitle">See how different plans compare</h2>
-  <p>Choose the scenarios you want to focus on. Results are estimates based on the assumptions shown, not changes to your real inventory.</p>
+  <p>Choose the scenarios you want to focus on. Each run is one deterministic result from the assumptions shown, not a probability, range or guarantee, and it does not change your real inventory. Use alternatives as explicit stress tests.</p>
 </section>
 
 {% if page_error %}
@@ -66,7 +66,7 @@
 {% endif %}
 
 {% if can_save %}
-<details class="card" style="margin-bottom: var(--space-6);" {% if not scenarios %}open{% endif %}>
+<details class="card" id="createScenario" style="margin-bottom: var(--space-6);" {% if not scenarios %}open{% endif %}>
   <summary class="card-header" style="cursor: pointer;"><span class="card-title">Create a saved scenario</span></summary>
   <div class="card-body">
     <form action="{{ url_for('scenarios.save_scenario') }}" method="POST">
@@ -129,6 +129,7 @@
 
 <!-- Comparison Table -->
 <div id="comparisonResults">
+{% if scenarios %}
 <section class="card" aria-labelledby="comparisonTitle">
   <header class="card-header">
     <h2 class="card-title" id="comparisonTitle">Metrics Comparison</h2>
@@ -366,6 +367,20 @@
   </div>
 </section>
 {% endif %}
+{% else %}
+<section class="card" role="status" aria-labelledby="comparisonEmptyTitle">
+  <div class="empty-state">
+    <h2 class="empty-state-title" id="comparisonEmptyTitle">No saved scenario results yet</h2>
+    {% if can_save %}
+    <p class="empty-state-text">Create a scenario above to calculate and compare outcomes using your business data.</p>
+    <a href="#createScenario" class="btn btn-primary">Create a scenario</a>
+    {% else %}
+    <p class="empty-state-text">Demo mode is read-only. You can explore a simulation, but saved comparisons require a business account.</p>
+    <a href="{{ url_for('simulation.index') }}" class="btn btn-primary">Explore a simulation</a>
+    {% endif %}
+  </div>
+</section>
+{% endif %}
 
 </div>
 
@@ -410,7 +425,7 @@
         {% if scenario.run_at %}
         <div style="display: flex; justify-content: space-between; padding: var(--space-2); background: var(--color-bg-tertiary); border-radius: var(--radius-sm);">
           <span>Last Run</span>
-          <strong>{{ scenario.run_at.strftime('%b %d, %Y %H:%M') }}</strong>
+          <strong>{{ scenario.run_at.strftime('%d %b %Y, %H:%M') }}</strong>
         </div>
         {% endif %}
       </div>
@@ -423,7 +438,7 @@
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <button type="submit" class="btn btn-secondary btn-sm">Re-run with current data</button>
         </form>
-        <a href="{{ url_for('advisor.index') }}" class="btn btn-ghost btn-sm">Ask Advisor</a>
+        <a href="{{ url_for('advisor.index', scenario_id=scenario.id) }}" class="btn btn-ghost btn-sm">Ask Advisor</a>
         {% if not scenario.is_baseline %}
         <form action="{{ url_for('scenarios.delete_scenario', scenario_id=scenario.id) }}" method="POST" style="display: inline;" onsubmit="return confirm('Delete this scenario?')">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

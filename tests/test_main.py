@@ -1,3 +1,9 @@
+import pytest
+
+
+pytestmark = pytest.mark.integration
+
+
 def test_public_homepage_shows_clear_paths_to_start(client, app):
     app.config['DEMO_MODE_ENABLED'] = True
 

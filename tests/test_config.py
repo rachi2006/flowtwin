@@ -4,6 +4,9 @@ from app import create_app
 from config import resolve_mongo_uri
 
 
+pytestmark = pytest.mark.integration
+
+
 STRONG_SECRET_KEY = 'FlowTwin@Prod-9f31C6d8A2e7B5c0!X2'
 
 

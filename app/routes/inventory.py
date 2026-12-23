@@ -135,7 +135,8 @@ def product_detail(product_id):
     recent_sales = product_sales[-60:]
 
     sales_chart = {
-        'labels': [r['date'].strftime('%b %d') for r in recent_sales],
+        'labels': [r['date'].strftime('%d %b') for r in recent_sales],
+        'display_dates': [r['date'].strftime('%d %b %Y') for r in recent_sales],
         'sort_dates': [r['date'].isoformat() for r in recent_sales],
         'units': [r['units_sold'] for r in recent_sales],
         'revenue': [r['revenue'] for r in recent_sales],

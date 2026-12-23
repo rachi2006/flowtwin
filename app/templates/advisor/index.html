@@ -34,7 +34,7 @@
               <span class="message-time">Just now</span>
             </div>
             <div class="message-text">
-              <p>Welcome! I'm your AI Business Advisor. I can help you understand simulation results and make better inventory decisions.</p>
+              <p>Welcome! I'm your AI Business Advisor. I can help you understand {% if scenario_context %}this saved scenario{% else %}your baseline simulation{% endif %} and make better inventory decisions.</p>
               <p>Try asking me questions like:</p>
               <ul style="margin: var(--space-2) 0; padding-left: var(--space-4); font-size: var(--font-size-sm);">
                 <li>"What happens if supplier delivery is delayed?"</li>
@@ -44,7 +44,11 @@
                 <li>"Which strategy best matches my objective of maximizing profit?"</li>
               </ul>
               <p style="font-size: var(--font-size-xs); color: var(--color-text-muted); margin-top: var(--space-2);">
+                {% if scenario_context %}
+                Metrics come from the saved scenario{% if scenario_context.name %} "{{ scenario_context.name }}"{% endif %} and its recorded assumptions. Recommendations are suggestions; simulated outcomes are not guaranteed.
+                {% else %}
                 Calculated metrics come from the baseline simulation and its listed assumptions. Recommendations are suggestions; simulated outcomes are not guaranteed.
+                {% endif %}
               </p>
               {% if advisor_provider == 'openai' %}
               <p style="font-size: var(--font-size-xs); color: var(--color-text-muted); margin-top: var(--space-2);">
@@ -72,6 +76,9 @@
       <!-- Input Area -->
       <div style="padding: var(--space-4) var(--space-6); border-top: 1px solid var(--color-border-subtle);">
         <form id="chatForm" class="advisor-chat-form">
+          {% if scenario_context %}
+          <input type="hidden" id="advisorScenarioId" value="{{ scenario_context.id }}">
+          {% endif %}
           <input type="text" id="chatInput" name="question" class="form-input" placeholder="Ask about simulation results, risks, trade-offs..." autocomplete="off" aria-label="Ask the business advisor">
           <button type="submit" class="btn btn-primary" id="sendBtn" aria-label="Send question">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -88,7 +95,7 @@
   <section class="card advisor-context-panel" aria-labelledby="contextTitle">
     <header class="card-header">
       <h2 class="card-title" id="contextTitle">Simulation Context</h2>
-      <div class="card-subtitle">Baseline scenario metrics</div>
+      <div class="card-subtitle">{% if scenario_context %}Saved scenario: {{ scenario_context.name }}{% else %}Baseline scenario metrics{% endif %}</div>
     </header>
     <div class="card-body">
       {% if baseline_result %}
@@ -171,7 +178,7 @@
       </div>
 
       <!-- Assumptions -->
-      <h3 style="font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); color: var(--color-text-secondary); margin: var(--space-6) 0 var(--space-3); text-transform: uppercase; letter-spacing: 0.05em;">Baseline Assumptions</h3>
+      <h3 style="font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); color: var(--color-text-secondary); margin: var(--space-6) 0 var(--space-3); text-transform: uppercase; letter-spacing: 0.05em;">{% if scenario_context %}Saved Scenario Assumptions{% else %}Baseline Assumptions{% endif %}</h3>
       <div style="display: grid; gap: var(--space-2); font-size: var(--font-size-sm);">
         <div style="display: flex; justify-content: space-between; padding: var(--space-2); background: var(--color-bg-tertiary); border-radius: var(--radius-sm);">
           <span>Horizon</span>
@@ -188,7 +195,7 @@
       </div>
 
       <div style="margin-top: var(--space-4); padding: var(--space-3); background: var(--color-info-bg); border-radius: var(--radius-md); border: 1px solid rgba(59, 130, 246, 0.3); font-size: var(--font-size-xs); color: var(--color-info);">
-        <strong>Note:</strong> Supporting metrics are calculated from this baseline run. The advisor does not claim alternative scenarios were run; recommendations and assumptions are not guaranteed outcomes.
+        <strong>Note:</strong> {% if scenario_context %}Supporting metrics are from this saved run. No new comparison is calculated by the advisor;{% else %}Supporting metrics are calculated from this baseline run, which uses configured daily demand;{% endif %} results use fixed demand and lead-time inputs, not sampled probabilities or uncertainty ranges. Use the Simulation Lab to compare explicit demand and delivery stress assumptions. Recommendations are not guarantees.
       </div>
       {% else %}
       <div role="status" style="padding: var(--space-4); background: var(--color-warning-bg); border-radius: var(--radius-md); color: var(--color-text-secondary);">
@@ -208,6 +215,7 @@ document.addEventListener('DOMContentLoaded', function() {
   const chatForm = document.getElementById('chatForm');
   const chatInput = document.getElementById('chatInput');
   const sendBtn = document.getElementById('sendBtn');
+  const advisorScenarioId = document.getElementById('advisorScenarioId')?.value;
   const chatMessages = document.getElementById('chatMessages');
   const quickQuestions = document.querySelectorAll('.quick-question');
   let requestInProgress = false;
@@ -247,7 +255,10 @@ document.addEventListener('DOMContentLoaded', function() {
           'Content-Type': 'application/json',
           'X-CSRFToken': document.querySelector('meta[name="csrf-token"]').content,
         },
-        body: JSON.stringify({ question: question }),
+        body: JSON.stringify({
+          question: question,
+          ...(advisorScenarioId ? { scenario_id: advisorScenarioId } : {}),
+        }),
       });
 
       let data;

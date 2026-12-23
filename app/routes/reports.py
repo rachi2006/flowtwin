@@ -1,6 +1,6 @@
 """Reports and exports routes for FlowTwin."""
 
-from flask import Blueprint, current_app, render_template, send_file
+from flask import Blueprint, current_app, flash, redirect, render_template, send_file, url_for
 from flask_login import login_required
 import io
 import csv
@@ -33,20 +33,23 @@ def index():
         products, suppliers, sales_records, purchase_orders
     )
 
-    # Run baseline for report
+    has_products = bool(products)
     baseline_assumptions = ScenarioAssumptions(horizon_days=30)
-    engine = SimulationEngine()
-    baseline_result = engine.run_simulation(
-        products=products,
-        suppliers=suppliers,
-        purchase_orders=purchase_orders,
-        sales_records=sales_records,
-        assumptions=baseline_assumptions,
-    )
+    baseline_result = None
+    if has_products:
+        engine = SimulationEngine()
+        baseline_result = engine.run_simulation(
+            products=products,
+            suppliers=suppliers,
+            purchase_orders=purchase_orders,
+            sales_records=sales_records,
+            assumptions=baseline_assumptions,
+        ).to_dict()
 
     return render_template('reports/index.html',
-        baseline_result=baseline_result.to_dict(),
+        baseline_result=baseline_result,
         business_name=demo_data['business']['name'],
+        has_products=has_products,
         generated_at=datetime.now(),
         total_products=len(enriched_products),
         total_units=InventoryService.calculate_total_units(enriched_products),
@@ -61,6 +64,10 @@ def export_comparison():
     """Export scenario comparison as CSV."""
     demo_data = get_business_data()
     products = demo_data['products']
+    if not products:
+        flash('Import at least one product before generating a scenario comparison.', 'warning')
+        return redirect(url_for('reports.index'))
+
     suppliers = demo_data['suppliers']
     sales_records = demo_data['sales_records']
     purchase_orders = demo_data['purchase_orders']
@@ -241,20 +248,24 @@ def print_report():
     )
 
     baseline_assumptions = ScenarioAssumptions(horizon_days=30)
-    engine = SimulationEngine()
-    baseline_result = engine.run_simulation(
-        products=products,
-        suppliers=suppliers,
-        purchase_orders=purchase_orders,
-        sales_records=sales_records,
-        assumptions=baseline_assumptions,
-    )
+    baseline_result = None
+    if products:
+        engine = SimulationEngine()
+        baseline_result = engine.run_simulation(
+            products=products,
+            suppliers=suppliers,
+            purchase_orders=purchase_orders,
+            sales_records=sales_records,
+            assumptions=baseline_assumptions,
+        ).to_dict()
 
     financials = InventoryService.calculate_revenue_and_profit(sales_records, enriched_products, 30)
 
     return render_template('reports/print.html',
         business_name=demo_data['business']['name'],
-        baseline_result=baseline_result.to_dict(),
+        demo_session=BusinessDataService.is_demo_session(),
+        baseline_result=baseline_result,
+        baseline_assumptions=baseline_assumptions,
         financials=financials,
         total_products=len(enriched_products),
         total_units=InventoryService.calculate_total_units(enriched_products),

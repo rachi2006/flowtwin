@@ -13,6 +13,9 @@ from app.services.ai_advisor import (
 )
 
 
+pytestmark = pytest.mark.integration
+
+
 def _advisor_response():
     return {
         'recommendation': 'Review the affected products before changing reorder policy.',
@@ -124,6 +127,36 @@ def test_openai_advisor_receives_structured_metrics_and_assumptions():
     assert 'invented_metric' not in request['messages'][1]['content']
 
 
+def test_openai_advisor_receives_saved_alternative_context():
+    result = _simulation_result()
+    result['_advisor_context'] = {
+        'kind': 'saved_scenario',
+        'scenario_name': 'Price alternative',
+        'is_baseline': False,
+    }
+    completion = MagicMock()
+    completion.choices[0].message.content = json.dumps(_advisor_response())
+    client = MagicMock()
+    client.chat.completions.create.return_value = completion
+
+    with patch('app.services.ai_advisor.OpenAI', return_value=client):
+        response = generate_openai_response(
+            question='Summarize this saved alternative.',
+            result=result,
+            api_key='test-key',
+            model='test-model',
+        )
+
+    assert response == _advisor_response()
+    sent_context = json.loads(
+        client.chat.completions.create.call_args.kwargs['messages'][1]['content']
+    )
+    assert sent_context['simulation_context']['simulation']['kind'] == 'saved_scenario'
+    assert sent_context['simulation_context']['simulation']['alternative_scenario_run'] is True
+    assert sent_context['simulation_context']['simulation']['scenario_name'] == 'Price alternative'
+    assert sent_context['simulation_context']['simulation']['metrics']['total_revenue'] == 12000
+
+
 @pytest.mark.parametrize(
     'advice',
     [
@@ -189,6 +222,7 @@ def test_rule_based_advice_uses_known_results_and_labels_assumptions():
     assert response['comparison'] == (
         'No alternative scenario was run for this answer; these metrics are baseline results only.'
     )
+    assert 'fixed demand and lead-time assumptions, not probability estimates' in response['tradeoffs_risks']
     assert 'not guaranteed financial outcomes' in response['tradeoffs_risks']
 
 
@@ -355,13 +389,25 @@ def test_advisor_ignores_requested_business_and_uses_current_authorized_data(
             json={
                 'question': 'Summarize the business',
                 'business_id': 'another-business',
-                'scenario_id': 'another-scenario',
             },
         )
 
     assert response.status_code == 200
     assert run_simulation.call_args.kwargs['products'] == owned_products
     assert response.json['response']['supporting_metrics']['total_revenue'] == 12000
+
+
+def test_advisor_returns_not_found_for_malformed_saved_scenario_id(client, app):
+    client.post('/auth/demo')
+    app.config['AI_ADVISOR_PROVIDER'] = 'rule-based'
+
+    response = client.post(
+        '/advisor/ask',
+        json={'question': 'Summarize this scenario', 'scenario_id': 'not-an-object-id'},
+    )
+
+    assert response.status_code == 404
+    assert response.json['error'] == 'Saved scenario was not found for this business.'
 
 
 def test_advisor_rejects_non_text_question(client, app):

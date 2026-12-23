@@ -86,6 +86,8 @@ def index():
     return render_template('dashboard/index.html',
         business_name=business_name,
         is_demo=is_demo,
+        has_products=bool(products),
+        has_sales_records=bool(sales_records),
         total_units=total_units,
         inventory_value=inventory_value,
         revenue=financials['revenue'],

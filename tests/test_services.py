@@ -8,6 +8,9 @@ from app.services.import_service import ImportService, ImportError
 from app.services.demo_data import DemoDataService
 
 
+pytestmark = pytest.mark.unit
+
+
 class TestInventoryService:
     """Tests for inventory calculations."""
 

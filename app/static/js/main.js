@@ -152,6 +152,31 @@
         });
       }
     });
+
+    const makeOverflowTablesKeyboardAccessible = () => {
+      document.querySelectorAll('.table-container').forEach(container => {
+        const table = container.querySelector('table');
+        if (!table) return;
+
+        if (container.scrollWidth > container.clientWidth + 1) {
+          const section = container.closest('section');
+          const heading = section && section.querySelector('h2, h3');
+          const label = heading ? heading.textContent.trim() : 'Data table';
+          container.tabIndex = 0;
+          container.setAttribute('role', 'region');
+          container.setAttribute('aria-label', `${label}. Scroll horizontally to see all columns.`);
+        } else if (container.getAttribute('role') === 'region') {
+          container.removeAttribute('tabindex');
+          container.removeAttribute('role');
+          container.removeAttribute('aria-label');
+        }
+      });
+    };
+
+    makeOverflowTablesKeyboardAccessible();
+    window.addEventListener('resize', makeOverflowTablesKeyboardAccessible);
+    const tableObserver = new MutationObserver(makeOverflowTablesKeyboardAccessible);
+    tableObserver.observe(document.body, { childList: true, subtree: true });
   }
 
   function sortTable(th) {
@@ -312,11 +337,11 @@
     scales: {
       x: {
         grid: { color: '#e5eae6', drawBorder: false },
-        ticks: { color: '#64748b', font: { family: 'Inter', size: 11 } },
+        ticks: { color: '#5d6b62', font: { family: 'Inter', size: 11 } },
       },
       y: {
         grid: { color: '#e5eae6', drawBorder: false },
-        ticks: { color: '#64748b', font: { family: 'Inter', size: 11 } },
+      ticks: { color: '#5d6b62', font: { family: 'Inter', size: 11 } },
       },
     },
     interaction: {
@@ -394,12 +419,12 @@
   // ============================================================
   function formatCurrency(value, symbol = '₹') {
     if (value == null) return `${symbol}0.00`;
-    return `${symbol}${Number(value).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    return `${symbol}${Number(value).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   }
 
   function formatNumber(value) {
     if (value == null) return '0';
-    return Number(value).toLocaleString();
+    return Number(value).toLocaleString('en-US');
   }
 
   function formatPercent(value) {
@@ -409,8 +434,12 @@
 
   function formatDate(date) {
     if (!date) return '';
-    const d = new Date(date);
-    return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+    const value = typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date)
+      ? `${date}T00:00:00`
+      : date;
+    const d = new Date(value);
+    if (Number.isNaN(d.getTime())) return '';
+    return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
   }
 
   function debounce(fn, delay) {

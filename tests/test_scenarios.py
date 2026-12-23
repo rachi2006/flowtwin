@@ -12,6 +12,9 @@ from app.routes import scenarios as scenarios_module
 from app.services.business_data import BusinessDataService
 
 
+pytestmark = pytest.mark.integration
+
+
 class MemoryCollection:
     def __init__(self):
         self.documents = []

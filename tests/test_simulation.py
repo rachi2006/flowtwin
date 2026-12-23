@@ -7,6 +7,9 @@ from app.simulation.replenishment import ReplenishmentPolicy
 from app.models.scenario import ScenarioAssumptions, SimulationResult
 
 
+pytestmark = pytest.mark.unit
+
+
 def _existing_purchase_order(order_date, expected_date, quantity=5):
     return {
         'order_id': 'PO-BOUNDARY',

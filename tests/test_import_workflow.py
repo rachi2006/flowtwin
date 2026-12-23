@@ -15,6 +15,9 @@ from app.services import business_data as business_data_module
 from app.services.demo_data import DemoDataService
 
 
+pytestmark = pytest.mark.integration
+
+
 class MemoryCollection:
     def __init__(self):
         self.documents = []
@@ -25,8 +28,10 @@ class MemoryCollection:
     @staticmethod
     def _matches(document, query):
         for key, value in (query or {}).items():
-            if isinstance(value, dict) and '$ne' in value:
-                if document.get(key) == value['$ne']:
+            if isinstance(value, dict):
+                if '$ne' in value and document.get(key) == value['$ne']:
+                    return False
+                if '$in' in value and document.get(key) not in value['$in']:
                     return False
             elif document.get(key) != value:
                 return False
@@ -65,6 +70,17 @@ class MemoryCollection:
                 document.update(deepcopy(update.get('$set', {})))
                 return SimpleNamespace(matched_count=1, modified_count=1)
         return SimpleNamespace(matched_count=0, modified_count=0)
+
+    def update_many(self, query, update):
+        matched_count = 0
+        for document in self.documents:
+            if self._matches(document, query):
+                document.update(deepcopy(update.get('$set', {})))
+                matched_count += 1
+        return SimpleNamespace(
+            matched_count=matched_count,
+            modified_count=matched_count,
+        )
 
     def delete_one(self, query):
         if self.fail_on_delete:
@@ -604,3 +620,179 @@ def test_incomplete_rollback_reports_possible_partial_import(import_context):
     batch = database.import_batches.documents[0]
     assert batch['status'] == 'rollback_incomplete'
     assert batch['business_id'] == business_id
+
+
+def test_owner_workflow_imports_runs_saves_compares_advises_and_exports(
+    app, import_context, monkeypatch
+):
+    from app.routes import advisor as advisor_module
+    from app.routes import dashboard as dashboard_module
+    from app.routes import scenarios as scenarios_module
+
+    client, database, _, business_id = import_context
+    monkeypatch.setattr(
+        dashboard_module,
+        'mongo',
+        SimpleNamespace(db=database),
+    )
+    monkeypatch.setattr(
+        scenarios_module,
+        'mongo',
+        SimpleNamespace(db=database),
+    )
+    monkeypatch.setattr(
+        advisor_module,
+        'mongo',
+        SimpleNamespace(db=database),
+    )
+    product_csv = (
+        b'product_id,name,category,supplier_id,unit_purchase_cost,selling_price,'
+        b'current_stock,reorder_point,safety_stock,avg_daily_demand,unit_of_measure\n'
+        b'JOURNEY-001,Journey Product,Food,SUP001,10,20,30,5,2,1,units\n'
+    )
+
+    preview = client.post(
+        '/import/preview',
+        data={
+            'entity_type': 'products',
+            'file': (BytesIO(product_csv), 'products.csv'),
+        },
+        content_type='multipart/form-data',
+    )
+    assert preview.status_code == 200
+    assert preview.json['accepted'] == 1
+    assert preview.json['rejected'] == 0
+
+    imported = client.post(
+        '/import/confirm',
+        data={
+            'entity_type': 'products',
+            'file': (BytesIO(product_csv), 'products.csv'),
+        },
+        content_type='multipart/form-data',
+    )
+    assert imported.status_code == 200
+    assert imported.json['imported'] == 1
+
+    dashboard = client.get('/dashboard/')
+    inventory = client.get('/inventory/')
+    dashboard_kpis = client.get('/api/dashboard/kpis')
+    assert dashboard.status_code == inventory.status_code == 200
+    assert b'Test Business' in dashboard.data
+    assert b'Journey Product' in inventory.data
+    assert dashboard_kpis.status_code == 200
+    assert dashboard_kpis.json['total_units'] == 50
+
+    baseline_run = client.post(
+        '/simulation/run',
+        data={'horizon': '30', 'demand_method': 'configured'},
+    )
+    alternative_run = client.post(
+        '/simulation/run',
+        data={
+            'horizon': '30',
+            'demand_method': 'configured',
+            'selling_price_multiplier': '1.1',
+        },
+    )
+    assert baseline_run.status_code == alternative_run.status_code == 200
+    baseline_result = baseline_run.json['result']
+    alternative_result = alternative_run.json['result']
+    assert set(baseline_result['product_results']) == set(alternative_result['product_results'])
+    assert alternative_result['assumptions']['selling_price_multiplier'] == 1.1
+    assert alternative_result['total_revenue'] != baseline_result['total_revenue']
+
+    baseline_saved = client.post(
+        '/scenarios/save',
+        json={
+            'name': 'Workflow baseline',
+            'description': 'Current plan for the workflow test.',
+            'is_baseline': True,
+            'assumptions': {'horizon_days': 30},
+        },
+    )
+    assert baseline_saved.status_code == 201
+    alternative_saved = client.post(
+        '/scenarios/save',
+        json={
+            'name': 'Price alternative',
+            'description': 'Test a ten percent price increase.',
+            'is_baseline': False,
+            'assumptions': {
+                'horizon_days': 30,
+                'selling_price_multiplier': 1.1,
+            },
+        },
+    )
+    assert alternative_saved.status_code == 201
+    baseline_scenario = baseline_saved.json['scenario']
+    alternative_scenario = alternative_saved.json['scenario']
+    assert baseline_scenario['source_data_version'] == alternative_scenario['source_data_version']
+    assert baseline_scenario['result']['total_revenue'] == baseline_result['total_revenue']
+
+    comparison = client.post(
+        '/scenarios/compare',
+        json={'scenario_ids': [alternative_scenario['id']]},
+    )
+    assert comparison.status_code == 200
+    compared_revenue = comparison.json['comparisons'][alternative_scenario['id']]['revenue']
+    assert compared_revenue['baseline'] == baseline_scenario['result']['total_revenue']
+    assert compared_revenue['alternative'] == alternative_scenario['result']['total_revenue']
+
+    reopened = client.get('/scenarios/')
+    assert reopened.status_code == 200
+    assert b'Workflow baseline' in reopened.data
+    assert b'Price alternative' in reopened.data
+
+    advisor = client.post(
+        '/advisor/ask',
+        json={'question': 'Summarize my baseline simulation results.'},
+    )
+    assert advisor.status_code == 200
+    assert advisor.json['response']['supporting_metrics']['source'] == 'Calculated baseline simulation'
+    assert advisor.json['response']['supporting_metrics']['total_revenue'] == baseline_result['total_revenue']
+
+    saved_alternative_advisor = client.get(
+        f"/advisor/?scenario_id={alternative_scenario['id']}"
+    )
+    assert saved_alternative_advisor.status_code == 200
+    assert b'Saved scenario: Price alternative' in saved_alternative_advisor.data
+    alternative_advice = client.post(
+        '/advisor/ask',
+        json={
+            'question': 'Summarize this saved scenario.',
+            'scenario_id': alternative_scenario['id'],
+        },
+    )
+    assert alternative_advice.status_code == 200
+    alternative_metrics = alternative_advice.json['response']['supporting_metrics']
+    assert alternative_metrics['source'] == 'Saved alternative scenario results'
+    assert alternative_metrics['total_revenue'] == alternative_result['total_revenue']
+    assert 'no new baseline-to-scenario comparison' in alternative_advice.json['response']['comparison']
+
+    foreign_scenario_id = ObjectId()
+    database.scenarios.documents.append({
+        '_id': foreign_scenario_id,
+        'business_id': ObjectId(),
+        'name': 'Private scenario',
+        'status': 'completed',
+        'is_baseline': False,
+        'assumptions': {'horizon_days': 30},
+        'result': alternative_scenario['result'],
+    })
+    foreign_advice = client.post(
+        '/advisor/ask',
+        json={
+            'question': 'Summarize this saved scenario.',
+            'scenario_id': str(foreign_scenario_id),
+        },
+    )
+    assert foreign_advice.status_code == 404
+    assert 'total_revenue' not in foreign_advice.get_data(as_text=True)
+
+    export = client.get('/reports/export/comparison')
+    assert export.status_code == 200
+    assert export.mimetype == 'text/csv'
+    assert b'Test Business' in export.data
+    assert b'Baseline' in export.data
+    assert b'Comparison vs Baseline' in export.data

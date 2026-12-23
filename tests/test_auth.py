@@ -8,6 +8,9 @@ from app.models.user import User
 from app.routes import auth as auth_module
 
 
+pytestmark = pytest.mark.integration
+
+
 @pytest.fixture
 def login_database(monkeypatch):
     user = User(

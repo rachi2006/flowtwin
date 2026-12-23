@@ -35,6 +35,7 @@
         .assumption-label { font-size: 9px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b; margin-bottom: 4px; }
         .assumption-value { font-size: 14px; font-weight: 600; color: #0a0f1a; }
         .chart-container { height: 300px; margin-bottom: 24px; }
+        .report-chart-title { font-size: 13px; font-weight: 600; margin: 12px 0 8px; }
         .footer { text-align: center; margin-top: 40px; padding-top: 24px; border-top: 1px solid #e2e8f0; font-size: 10px; color: #94a3b8; }
         .disclaimer { background: #fef3c7; border: 1px solid #f59e0b; border-radius: 8px; padding: 12px; margin-bottom: 24px; font-size: 11px; color: #92400e; }
         .disclaimer strong { color: #92400e; }
@@ -70,7 +71,7 @@
             <div class="tagline">Simulate Before You Decide</div>
             <div class="meta">
                 <span><strong>Business:</strong> {{ business_name }}</span>
-                <span><strong>Generated:</strong> {{ generated_at.strftime('%Y-%m-%d %H:%M') }}</span>
+                <span><strong>Generated:</strong> {{ generated_at.strftime('%d %b %Y, %H:%M') }}</span>
                 <span><strong>Methodology:</strong> v{{ methodology_version }}</span>
                 <span><strong>Currency:</strong> {{ currency_symbol }}</span>
             </div>
@@ -93,7 +94,7 @@
                 </div>
                 <div>
                     <div class="assumption-label">Report Type</div>
-                    <div class="assumption-value">Baseline Simulation ({{ baseline_result.simulation_horizon }} days)</div>
+                    <div class="assumption-value">Baseline Simulation ({{ baseline_assumptions.horizon_days }} days)</div>
                 </div>
                 <div>
                     <div class="assumption-label">Total Products</div>
@@ -117,7 +118,7 @@
                 </div>
                 <div>
                     <div class="assumption-label">Data Source</div>
-                    <div class="assumption-value">Demo Dataset (Indian Grocery Store)</div>
+                    <div class="assumption-value">{% if demo_session %}Sample demo dataset{% else %}Your business data{% endif %}</div>
                 </div>
             </div>
         </section>
@@ -128,43 +129,43 @@
             <div class="assumptions-grid">
                 <div class="assumption">
                     <div class="assumption-label">Horizon</div>
-                    <div class="assumption-value">{{ baseline_result.simulation_horizon }} days</div>
+                    <div class="assumption-value">{{ baseline_assumptions.horizon_days }} days</div>
                 </div>
                 <div class="assumption">
                     <div class="assumption-label">Demand Multiplier</div>
-                    <div class="assumption-value">{{ baseline_result.assumptions.demand_multiplier }}x</div>
+                    <div class="assumption-value">{{ baseline_assumptions.demand_multiplier }}x</div>
                 </div>
                 <div class="assumption">
                     <div class="assumption-label">Lead Time Multiplier</div>
-                    <div class="assumption-value">{{ baseline_result.assumptions.lead_time_multiplier }}x</div>
+                    <div class="assumption-value">{{ baseline_assumptions.lead_time_multiplier }}x</div>
                 </div>
                 <div class="assumption">
                     <div class="assumption-label">Selling Price Multiplier</div>
-                    <div class="assumption-value">{{ baseline_result.assumptions.selling_price_multiplier }}x</div>
+                    <div class="assumption-value">{{ baseline_assumptions.selling_price_multiplier }}x</div>
                 </div>
                 <div class="assumption">
                     <div class="assumption-label">Purchase Cost Multiplier</div>
-                    <div class="assumption-value">{{ baseline_result.assumptions.purchase_cost_multiplier }}x</div>
+                    <div class="assumption-value">{{ baseline_assumptions.purchase_cost_multiplier }}x</div>
                 </div>
                 <div class="assumption">
                     <div class="assumption-label">Safety Stock Multiplier</div>
-                    <div class="assumption-value">{{ baseline_result.assumptions.safety_stock_multiplier }}x</div>
+                    <div class="assumption-value">{{ baseline_assumptions.safety_stock_multiplier }}x</div>
                 </div>
                 <div class="assumption">
                     <div class="assumption-label">Reorder Point Multiplier</div>
-                    <div class="assumption-value">{{ baseline_result.assumptions.reorder_point_multiplier }}x</div>
+                    <div class="assumption-value">{{ baseline_assumptions.reorder_point_multiplier }}x</div>
                 </div>
                 <div class="assumption">
                     <div class="assumption-label">Order Qty Multiplier</div>
-                    <div class="assumption-value">{{ baseline_result.assumptions.order_quantity_multiplier }}x</div>
+                    <div class="assumption-value">{{ baseline_assumptions.order_quantity_multiplier }}x</div>
                 </div>
                 <div class="assumption">
                     <div class="assumption-label">Demand Mode</div>
-                    <div class="assumption-value">{{ baseline_result.assumptions.demand_mode }}</div>
+                    <div class="assumption-value">{{ baseline_assumptions.demand_mode }}</div>
                 </div>
                 <div class="assumption">
                     <div class="assumption-label">Price Elasticity</div>
-                    <div class="assumption-value">{{ baseline_result.assumptions.price_elasticity }}</div>
+                    <div class="assumption-value">{{ baseline_assumptions.price_elasticity }}</div>
                 </div>
                 <div class="assumption">
                     <div class="assumption-label">Methodology</div>
@@ -173,6 +174,7 @@
             </div>
         </section>
 
+        {% if total_products %}
         <!-- Key Results -->
         <section class="section">
             <h2 class="section-title">Key Simulation Results</h2>
@@ -230,12 +232,14 @@
 
         <!-- Charts -->
         <section class="section">
-            <h2 class="section-title">Charts</h2>
+            <h2 class="section-title">Simulation Charts</h2>
+            <h3 class="report-chart-title">Revenue and Profit Over Time</h3>
             <div class="chart-container">
                 <canvas id="printSalesChart" role="img" aria-label="Baseline simulation revenue, profit, and unmet demand over time"></canvas>
             </div>
+            <h3 class="report-chart-title">Revenue and Profit by Product</h3>
             <div class="chart-container">
-                <canvas id="printInventoryChart" role="img" aria-label="Baseline simulation results by product"></canvas>
+                <canvas id="printInventoryChart" role="img" aria-label="Baseline simulation revenue and gross profit by product"></canvas>
             </div>
         </section>
 
@@ -279,6 +283,12 @@
                 </tbody>
             </table>
         </section>
+        {% else %}
+        <section class="section" role="status">
+            <h2 class="section-title">No product data to report yet</h2>
+            <p>Import products before generating a useful simulation preview for this business.</p>
+        </section>
+        {% endif %}
 
         <!-- Footer -->
         <footer class="footer">
@@ -289,50 +299,69 @@
     </div>
 
     <script>
+        const formatRupees = value => `₹${Number(value).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+        const formatUnits = value => Number(value).toLocaleString('en-US');
+
         // Sales Chart
-        const dailySales = {{ baseline_result.daily_results|tojson }};
-        if (dailySales && dailySales.length > 0) {
+        const dailySales = {{ (baseline_result.daily_results if baseline_result else [])|tojson }};
+        if (document.getElementById('printSalesChart') && dailySales && dailySales.length > 0) {
             new Chart(document.getElementById('printSalesChart'), {
                 type: 'line',
                 data: {
-                    labels: dailySales.map(d => d.date.substring(5)),
+                    labels: dailySales.map(d => new Date(`${d.date}T00:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })),
                     datasets: [
-                        { label: 'Revenue (₹)', data: dailySales.map(d => d.total_revenue), borderColor: '#10b981', backgroundColor: 'rgba(16,185,129,0.1)', fill: true, tension: 0.3, pointRadius: 0 },
-                        { label: 'Gross Profit (₹)', data: dailySales.map(d => d.gross_profit), borderColor: '#06d6a0', backgroundColor: 'rgba(6,214,160,0.1)', fill: true, tension: 0.3, pointRadius: 0 },
-                        { label: 'Unmet Demand', data: dailySales.map(d => d.total_unmet), borderColor: '#ef4444', backgroundColor: 'rgba(239,68,68,0.1)', fill: true, tension: 0.3, pointRadius: 0, yAxisID: 'y1' },
+                        { label: 'Revenue', data: dailySales.map(d => d.total_revenue), borderColor: '#16744a', backgroundColor: 'rgba(22,116,74,0.1)', fill: true, tension: 0.3, pointRadius: 0 },
+                        { label: 'Gross Profit', data: dailySales.map(d => d.gross_profit), borderColor: '#2766a8', backgroundColor: 'rgba(39,102,168,0.1)', fill: true, tension: 0.3, pointRadius: 0 },
+                        { label: 'Unmet Demand', data: dailySales.map(d => d.total_unmet), borderColor: '#c83d3d', backgroundColor: 'rgba(200,61,61,0.1)', fill: true, tension: 0.3, pointRadius: 0, yAxisID: 'y1' },
                     ]
                 },
                 options: {
                     responsive: true, maintainAspectRatio: false,
-                    plugins: { legend: { display: true, labels: { font: { size: 10 } } } },
+                    plugins: {
+                        legend: { display: true, labels: { font: { size: 10 } } },
+                        tooltip: {
+                            callbacks: {
+                                label: context => context.dataset.yAxisID === 'y1'
+                                    ? `${context.dataset.label}: ${formatUnits(context.raw)} units`
+                                    : `${context.dataset.label}: ${formatRupees(context.raw)}`,
+                            },
+                        },
+                    },
                     scales: {
-                        y: { beginAtZero: true, title: { display: true, text: '₹', font: { size: 10 } }, ticks: { font: { size: 9 }, callback: v => '₹' + v.toLocaleString() } },
-                        y1: { beginAtZero: true, position: 'right', title: { display: true, text: 'Units', font: { size: 10 } }, grid: { drawOnChartArea: false }, ticks: { font: { size: 9 } } },
-                        x: { ticks: { font: { size: 9 } } },
+                        y: { beginAtZero: true, title: { display: true, text: 'Amount (₹)', font: { size: 10 } }, ticks: { font: { size: 9 }, callback: formatRupees } },
+                        y1: { beginAtZero: true, position: 'right', title: { display: true, text: 'Unmet demand (units)', font: { size: 10 } }, grid: { drawOnChartArea: false }, ticks: { font: { size: 9 } } },
+                        x: { title: { display: true, text: 'Simulation day' }, ticks: { font: { size: 9 } } },
                     }
                 }
             });
         }
 
         // Inventory Chart
-        const productResults = {{ baseline_result.product_results|tojson }};
-        if (productResults) {
+        const productResults = {{ (baseline_result.product_results if baseline_result else {})|tojson }};
+        if (document.getElementById('printInventoryChart') && productResults && Object.keys(productResults).length > 0) {
             const products = Object.values(productResults).sort((a, b) => b.total_revenue - a.total_revenue).slice(0, 10);
             new Chart(document.getElementById('printInventoryChart'), {
                 type: 'bar',
                 data: {
                     labels: products.map(p => p.name.length > 20 ? p.name.substring(0,20)+'…' : p.name),
                     datasets: [
-                        { label: 'Revenue (₹)', data: products.map(p => p.total_revenue), backgroundColor: 'rgba(16,185,129,0.7)', borderColor: '#10b981', borderWidth: 1 },
-                        { label: 'Profit (₹)', data: products.map(p => p.gross_profit), backgroundColor: 'rgba(6,214,160,0.7)', borderColor: '#06d6a0', borderWidth: 1 },
+                        { label: 'Revenue (₹)', data: products.map(p => p.total_revenue), backgroundColor: 'rgba(22,116,74,0.7)', borderColor: '#16744a', borderWidth: 1 },
+                        { label: 'Gross Profit (₹)', data: products.map(p => p.gross_profit), backgroundColor: 'rgba(39,102,168,0.7)', borderColor: '#2766a8', borderWidth: 1 },
                     ]
                 },
                 options: {
                     indexAxis: 'y', responsive: true, maintainAspectRatio: false,
-                    plugins: { legend: { display: true, labels: { font: { size: 10 } } } },
+                    plugins: {
+                        legend: { display: true, labels: { font: { size: 10 } } },
+                        tooltip: {
+                            callbacks: {
+                                label: context => `${context.dataset.label}: ${formatRupees(context.raw)}`,
+                            },
+                        },
+                    },
                     scales: {
-                        x: { beginAtZero: true, ticks: { font: { size: 9 }, callback: v => '₹' + v.toLocaleString() } },
-                        y: { ticks: { font: { size: 9 } } },
+                        x: { beginAtZero: true, title: { display: true, text: 'Amount (₹)' }, ticks: { font: { size: 9 }, callback: formatRupees } },
+                        y: { title: { display: true, text: 'Product' }, ticks: { font: { size: 9 } } },
                     }
                 }
             });

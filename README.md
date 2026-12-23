@@ -179,16 +179,38 @@ flowtwin/
 
 ## Testing
 
+The project declares **Python 3.11 or newer** as its minimum. Dependencies are
+pinned in `requirements.txt` and `requirements-test.txt`; this test run was
+verified with Python 3.13.9. The project does not currently define a maximum
+supported Python version or a multi-version CI matrix.
+
+Create an isolated environment and install the pinned runtime and test dependencies
+from Windows PowerShell:
+
 ```powershell
+py -3.13 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install -r requirements-test.txt
+
+# Collect first to confirm imports and fixtures resolve
+python -m pytest --collect-only -q
+
 # Run all tests
-pytest
+python -m pytest -q
 
-# Run with coverage
-pytest --cov=app --cov-report=html
+# Select test categories
+python -m pytest -m unit -q
+python -m pytest -m integration -q
 
-# Run specific test module
-pytest tests/test_simulation.py -v
+# Optional coverage report
+python -m pytest --cov=app --cov-report=html
 ```
+
+`unit` covers isolated service and simulation logic. `integration` covers Flask
+application/routes using test clients and local fakes or mocks; those tests do not
+require MongoDB, OpenAI credentials, or other live services. There are currently
+no tests against live external services.
 
 ---
 

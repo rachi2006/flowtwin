@@ -225,7 +225,7 @@ class InventoryService:
         current = start_date
         while current <= end_date:
             date_str = current.strftime('%Y-%m-%d')
-            dates.append(current.strftime('%b %d'))
+            dates.append(current.strftime('%d %b'))
             data = daily_data[date_str]
             revenues.append(round(data['revenue'], 2))
             units.append(data['units'])

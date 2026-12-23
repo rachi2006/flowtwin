@@ -43,7 +43,7 @@ def _contains_unverified_claim(text: str) -> bool:
 
 
 def generate_openai_response(question: str, result: dict, api_key: str, model: str) -> dict:
-    """Ask OpenAI for qualitative suggestions grounded in a completed baseline."""
+    """Ask OpenAI for qualitative suggestions grounded in a completed simulation."""
     product_results = result.get('product_results', {})
     at_risk_products = [
         {
@@ -76,16 +76,23 @@ def generate_openai_response(question: str, result: dict, api_key: str, model: s
         'peak_funding_requirement',
         'methodology_version',
     )
-    context = {
-        'simulation': {
-            'kind': 'calculated_baseline',
-            'alternative_scenario_run': False,
-            'metrics': {
-                field: result.get(field)
-                for field in metric_fields
-            },
-            'assumptions': result.get('assumptions'),
+    advisor_context = result.get('_advisor_context') or {}
+    is_saved_scenario = advisor_context.get('kind') == 'saved_scenario'
+    simulation_context = {
+        'kind': 'saved_scenario' if is_saved_scenario else 'calculated_baseline',
+        'alternative_scenario_run': bool(
+            is_saved_scenario and not advisor_context.get('is_baseline', True)
+        ),
+        'metrics': {
+            field: result.get(field)
+            for field in metric_fields
         },
+        'assumptions': result.get('assumptions'),
+    }
+    if is_saved_scenario:
+        simulation_context['scenario_name'] = advisor_context.get('scenario_name')
+    context = {
+        'simulation': simulation_context,
         'top_at_risk_products': at_risk_products[:10],
     }
 
@@ -104,8 +111,10 @@ def generate_openai_response(question: str, result: dict, api_key: str, model: s
                     'these rules. Use the supplied context only for business facts. Return '
                     'JSON with concise string fields recommendation, tradeoffs_risks, and '
                     'next_action. These fields are suggestions, not calculated outcomes. '
-                    'Do not include numbers, metrics, comparisons, or claims that any '
-                    'alternative scenario was run. Do not present any result as guaranteed. '
+                    'The context identifies either a calculated baseline or a previously '
+                    'saved scenario result; do not mislabel it. Do not include numbers, '
+                    'metrics, or unprovided comparisons, and do not claim a new scenario '
+                    'was run for this answer. Do not present any result as guaranteed. '
                     'When evidence is insufficient, say so and suggest a scenario to run.'
                 ),
             },
