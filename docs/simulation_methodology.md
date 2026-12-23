@@ -4,6 +4,41 @@
 
 This document describes the deterministic simulation engine used in FlowTwin for inventory scenario analysis. The engine implements a daily event loop that models inventory dynamics, replenishment policies, and financial outcomes.
 
+## Demand Baseline and Optional Forecast
+
+The existing inventory metrics calculate `avg_daily_demand` as the sum of a product's
+most recent up to 30 **sales records** divided by the number of records. This is not a
+30-calendar-day average: dates with no sales record are omitted. The deterministic
+simulation engine does not derive demand from its `sales_records` argument; it uses the
+product's configured `avg_daily_demand`, multiplied by the scenario demand multiplier.
+That remains the default behavior.
+
+The Simulation Lab optionally offers a trailing seven-calendar-day moving average.
+It aggregates duplicate product/date records and fills missing dates between the first
+and last observation with zero, assuming the imported period is otherwise complete.
+It requires at least seven calendar days of history; new products and shorter histories
+fall back to configured demand. Every observed value, including unusually high spikes,
+is retained without clipping; a recent spike can therefore raise the forecast until it
+leaves the seven-day window. Zero-sale periods stay zero. Forecasting produces one
+constant expected daily demand for the deterministic simulation, not daily stochastic
+values or prediction intervals.
+
+The optional forecast is passed to the simulation as a separate
+`demand_forecasts` mapping from product ID to units per day. The engine only overrides
+configured demand for IDs in that mapping, preserving deterministic behavior and the
+existing default path. AI Advisor explanations remain separate from both forecast
+calculation and simulation.
+
+Forecast evaluation is chronological and does not tune the model: the final seven
+calendar observations are held out, and each one-day prediction uses only the preceding
+seven days. Later holdout predictions may use earlier holdout observations once they
+would have become available. The comparison baseline predicts the previous day's sales.
+MAE is reported in units/day. WAPE is reported as a percentage only when the holdout
+contains nonzero total actual demand; otherwise it is unavailable because its denominator
+is zero. Percentage errors are not meaningful for zero-demand products. No uncertainty
+estimate is produced. Evaluation requires at least seven training days plus seven
+holdout days; shorter histories are marked insufficient.
+
 ## Core Philosophy
 
 1. **Deterministic First**: The primary engine is fully deterministic — same inputs always produce same outputs. This enables reproducibility, testing, and clear audit trails.
@@ -12,7 +47,7 @@ This document describes the deterministic simulation engine used in FlowTwin for
 
 3. **Separate State**: Simulation operates on a copy of data. Original inventory and imported records are never modified.
 
-4. **Lost Sales Assumption**: Unmet demand is recorded as lost sales (not backordered) unless explicitly configured otherwise.
+4. **Lost Sales Assumption**: Unmet demand is lost sales; the simulator does not support backorders.
 
 5. **Transparent Assumptions**: Every scenario captures its complete assumption set for traceability.
 
@@ -27,7 +62,7 @@ For each product and each simulated day, events occur in this exact sequence:
 │  1. RECEIVE INCOMING ORDERS                                     │
 │     → Add received quantities to available inventory            │
 │     → Reduce on-order quantities                                │
-│     → Record purchasing expenditure                             │
+│     → Pay the supplier once and capitalize inventory at cost    │
 │                                                                 │
 │  2. DETERMINE DEMAND                                            │
 │     → Base demand = avg_daily_demand × demand_multiplier        │
@@ -42,7 +77,7 @@ For each product and each simulated day, events occur in this exact sequence:
 │                                                                 │
 │  4. CALCULATE FINANCIALS                                        │
 │     → revenue = units_sold × adjusted_selling_price             │
-│     → cogs = units_sold × adjusted_purchase_cost                │
+│     → cogs = units_sold × weighted-average inventory cost       │
 │     → gross_profit = revenue - cogs                             │
 │                                                                 │
 │  5. UPDATE INVENTORY STATE                                      │
@@ -54,7 +89,8 @@ For each product and each simulated day, events occur in this exact sequence:
 │     → If inventory_position ≤ adjusted_reorder_point:           │
 │         Calculate order quantity using policy                   │
 │         Schedule arrival = today + adjusted_lead_time           │
-│         Add to on_order, record purchasing commitment           │
+│         If lead time is zero, receive after today's sales        │
+│         Add to on_order and record purchase commitment           │
 │                                                                 │
 │  7. RECORD DAILY RESULTS                                        │
 │     → Aggregate across all products                             │
@@ -74,38 +110,59 @@ For each product and each simulated day, events occur in this exact sequence:
 | `Ending Stock = Available Stock - Units Sold` | Carried to next day |
 | `Inventory Position = On-Hand Stock + On-Order Stock` | For reorder decisions |
 
-### Reorder Point
+### Simulation Reorder Trigger
 
 ```
-Reorder Point = Average Daily Demand × Supplier Lead Time + Safety Stock
+Inventory Position = Post-Sales On-Hand Stock + Confirmed On-Order Quantity
+Reorder when Inventory Position <= Scenario-Adjusted Product Reorder Point
 ```
 
-In scenario-adjusted terms:
+The trigger uses the product's stored `reorder_point` multiplied by
+`reorder_point_multiplier`; the simulation does not recalculate that trigger from
+supplier lead time. The separate inventory dashboard can show a demand/lead-time
+based calculated reorder-point recommendation, but it does not replace the stored
+simulation trigger. Draft purchase orders are not treated as on-order inventory.
+
+### Replenishment Order Quantity
+
 ```
-Adjusted Reorder Point = Adjusted Demand × Adjusted Lead Time + Adjusted Safety Stock
+Target Position = Adjusted Demand × (Adjusted Lead Time + 14-day Review Period)
+                  + Adjusted Safety Stock
+Order Quantity = max(0, round((Target Position - Inventory Position)
+                              × Order Quantity Multiplier))
 ```
 
-### Suggested Reorder Quantity (Periodic Review, Order-Up-To)
+The order is created after that day's demand is fulfilled. A positive lead time
+delivers at the start of the corresponding future day, before that day's demand;
+a zero-day order is received after placement-day demand and cannot satisfy it.
+Open orders are included in inventory position, preventing repeated checks from
+placing duplicates while existing orders already cover the reorder target.
+The daily result's `on_order` is the total outstanding quantity across products at
+the end of that day; each product result also reports its own outstanding quantity.
 
-```
-Target Inventory Position = Adjusted Demand × (Adjusted Lead Time + Review Period) + Adjusted Safety Stock
-Order Quantity = max(0, Target Inventory Position - Current Inventory Position) × Order Quantity Multiplier
-```
+The product and supplier models do not define reserved stock, minimum order
+quantities, or pack sizes. The simulation therefore treats all on-hand units as
+available, tracks ordered units separately, and does not apply MOQ or pack-size
+rounding. Purchase order lines must have a positive whole-unit quantity.
 
-Default review period: 14 days.
+Stockout days count product-days with unmet demand (not days that end at exactly
+zero stock after fully serving demand). The simulation-level `stockout_days` is
+the sum of those product-days across products.
 
 ### Financial Calculations
 
 | Metric | Formula |
 |--------|---------|
-| Revenue | `Σ(Units Sold × Applicable Selling Price)` |
-| COGS | `Σ(Units Sold × Applicable Purchase Cost Basis)` |
+| Revenue | `Σ(Units Sold × Applicable Selling Price)`; cash is collected immediately |
+| COGS | `Σ(Units Sold × Weighted-Average Inventory Cost)` |
 | Gross Profit | `Revenue - COGS` |
 | Gross Margin | `Gross Profit / Revenue` (when Revenue > 0) |
-| Purchasing Expenditure | `Σ(Order Quantity × Unit Cost)` for orders placed in horizon |
-| Ending Inventory Value | `Σ(Ending Stock × Adjusted Purchase Cost)` |
+| Supplier Cash Payments (`purchasing_expenditure`) | `Σ(Order Quantity × Unit Cost)` when orders are received and paid |
+| Purchase Commitments | `Σ(Order Quantity × Unit Cost)` when simulated orders are placed; includes orders not yet received |
+| Ending Inventory Value | Opening inventory at recorded unit cost + received purchases - COGS |
 | Demand Fulfillment Rate | `(Total Demand - Unmet Demand) / Total Demand` (0 if Total Demand = 0) |
-| Peak Funding Requirement | Maximum cumulative net cash outflow during horizon |
+| Net Cash Flow | `Revenue - Supplier Cash Payments`; COGS is non-cash here because the purchase payment is already recorded |
+| Peak Funding Requirement | Maximum cumulative net cash outflow during horizon, starting from zero |
 
 ### Stock Coverage
 
@@ -120,7 +177,7 @@ Each scenario captures a complete set of assumptions:
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| `horizon_days` | 30 | Simulation length (7, 14, 30, 60) |
+| `horizon_days` | 30 | Simulation length (1–365 days; the Simulation Lab presets are 7, 14, 30, and 60) |
 | `demand_multiplier` | 1.0 | Global demand scaling factor |
 | `demand_spike_days` | {} | Dict: day → multiplier for one-time spikes |
 | `demand_mode` | 'fixed' | 'fixed' or 'elastic' |
@@ -134,20 +191,78 @@ Each scenario captures a complete set of assumptions:
 | `reorder_point_multiplier` | 1.0 | Global reorder point scaling |
 | `order_quantity_multiplier` | 1.0 | Global order quantity scaling |
 
+### Input and Workload Limits
+
+The server validates simulation inputs regardless of browser-side constraints.
+Malformed, non-finite, negative where invalid, unknown, and repeated form values are
+rejected rather than silently coerced. JSON simulation and scenario requests must use
+objects with recognized fields; the legacy API `horizon` field remains supported as an
+alias for `horizon_days`, but both cannot be sent together. Demand forecast selection
+is a Simulation Lab option (`configured` or `moving_average`), not a simulation
+assumption. The Lab's single-day spike controls must be supplied as a pair.
+
+| Input | Accepted limit |
+|-------|----------------|
+| Simulation horizon | 1–365 days, inclusive |
+| Demand, lead-time, price, cost, safety-stock, reorder-point, and order-quantity multipliers | Finite values from 0 to 100 |
+| Price elasticity | Finite values from -10 to 10 |
+| Lead-time and safety-stock overrides | Whole numbers from 0 to 3,650 |
+| Demand spike day | Whole number from day 1 through the selected horizon |
+| Demand spike multiplier | Finite values from 0 to 100 |
+| Scenarios in one comparison request | 1–10 |
+| Products / suppliers per simulation | Up to 1,000 each |
+| Product-days per scenario (`products × horizon_days`) | Up to 50,000 |
+| Purchase orders / historical sales records per simulation | Up to 10,000 each |
+| Active purchase-order item lines per simulation | Up to 1,000 |
+| Rows per CSV/XLSX import | Up to 10,000 |
+| Imported supplier lead time | Whole numbers from 0 to 3,650 days |
+| HTTP request body | 16 MiB |
+
+The horizon, dataset, combined product-day, comparison, and import caps bound daily
+loop allocations, forecasting, serialization, and parsing work. The product-day cap
+limits the per-day product detail records retained during a run. The supplier lead-time
+limit matches the supported 10-year override range. These are service safety limits,
+not recommended business settings. There is no per-product price-override input: the
+supported price scenario control is the selling-price multiplier. Invalid saved-scenario
+edits are rejected before the existing saved result is updated.
+
 ### Demand Calculation Detail
 
 **Fixed Demand Mode** (default):
 ```
-Daily Demand = Round(Base Demand × Demand Multiplier × Spike Multiplier)
+Expected Demand = Base Demand × Demand Multiplier × Spike Multiplier
+Daily Demand = max(0, Round(Expected Demand))
 ```
 
 **Elastic Demand Mode**:
 ```
-Price Change % = (Adjusted Price - Base Price) / Base Price
-Demand Adjustment = 1 + (Price Elasticity × Price Change %)
-Daily Demand = Round(Base Demand × Demand Multiplier × Spike Multiplier × Demand Adjustment)
-Floor: 10% of base demand (prevents demand collapse)
+Expected Demand = Base Demand × Demand Multiplier × Spike Multiplier
+                  × (Adjusted Price / Base Price) ^ Price Elasticity
+Daily Demand = max(0, Round(Expected Demand))
 ```
+
+`Price Elasticity` is the assumed constant percentage response of demand to price
+(`demand ratio = price ratio ^ elasticity`), not a measurement of customer behavior.
+The base price is the product selling price before the scenario multiplier; the
+adjusted price is the price after that multiplier.
+Negative values mean demand falls as price rises; positive values mean it rises.
+With the default `-0.5`, a 10% price increase multiplies expected demand by
+`1.1^-0.5` (about 0.953, a 4.7% decrease), while a 10% decrease multiplies it by
+`0.9^-0.5` (about 1.054, a 5.4% increase). No price change leaves demand unchanged.
+Demand is kept fractional until all multipliers have been applied, then rounded to
+whole units once using Python's nearest-integer rounding. Actual sales are still
+capped by available inventory; unmet demand is recorded as lost sales.
+
+Elastic mode requires positive base and adjusted prices because the price ratio
+would otherwise be undefined. Fixed mode allows a zero selling price for free
+products, but rejects negative or non-finite prices. Forecasting supplies the
+baseline units per day; the simulation applies the elasticity adjustment once and
+does not bake price response into the forecast.
+
+This constant-elasticity curve is a simplifying scenario assumption. Real demand
+may be nonlinear, vary by product or customer, and respond to competitors,
+seasonality, promotions, and price ranges differently. Forecast evaluation does
+not validate the elasticity assumption.
 
 ### Lead Time Calculation
 
@@ -160,19 +275,22 @@ Else:
 
 ## Replenishment Policies
 
-### Default: Periodic Review (s, S) Policy
+### Default: Daily-Checked Order-Up-To Policy
 
-The default policy implements a periodic review, order-up-to policy:
+The default policy checks the reorder trigger once per simulated day:
 
-- **Review Period**: 14 days (configurable)
-- **Reorder Point (s)**: `Demand × Lead Time + Safety Stock`
-- **Target Level (S)**: `Demand × (Lead Time + Review Period) + Safety Stock`
-- **Order Quantity**: `max(0, Target - Inventory Position) × Multiplier`
+- **Review Period**: 14 days in the simulation engine
+- **Reorder Point (s)**: stored product reorder point × scenario multiplier
+- **Target Level (S)**: adjusted demand × (adjusted lead time + 14) + adjusted safety stock
+- **Order Quantity**: `max(0, round((Target - Inventory Position) × Multiplier))`
 
 This policy:
-- Avoids duplicate orders by checking inventory position (on-hand + on-order)
-- Places orders only when inventory position falls to/below reorder point
-- Orders enough to reach target level
+- Checks post-sales on-hand plus confirmed on-order units, preventing duplicate orders
+  when open orders already put inventory position above the trigger.
+- Places orders after demand when inventory position is at or below the stored,
+  scenario-adjusted reorder point.
+- Sizes each order toward the target position; lead time affects target quantity,
+  but does not dynamically change the stored reorder trigger.
 
 ### Alternative Policies (Extensible)
 
@@ -181,18 +299,42 @@ The `ReplenishmentPolicy` base class can be extended:
 - `FixedOrderQuantityPolicy`: Fixed Q with reorder point s
 - Custom policies via `get_policy()` factory
 
-## Cost Basis for Inventory and COGS
+## Inventory, Purchase, and Cash Accounting
 
-**Important**: FlowTwin uses a consistent **purchase cost basis** for both:
-- Inventory valuation (ending inventory value)
-- Cost of Goods Sold (COGS)
+Opening inventory is carried at `current_stock × unit_purchase_cost`; its purchase
+cash flow occurred before the simulation horizon. A new simulated order creates a
+purchase commitment when placed. Supplier payment and capitalization
+of its quantity and order-specific cost happen once, when the full order is received;
+receipt does not cause a second payment. Sales consume inventory using a per-product
+moving weighted-average cost, so COGS and ending inventory reconcile to opening
+inventory plus received purchases.
 
-The adjusted purchase cost (with `purchase_cost_multiplier`) is used for:
-- COGS calculation: `Units Sold × Adjusted Purchase Cost`
-- Ending inventory value: `Ending Stock × Adjusted Purchase Cost`
-- Purchasing expenditure: `Order Quantity × Adjusted Purchase Cost`
+Purchase-cost scenario adjustments affect new simulated orders only; they do not
+revalue opening inventory or imported purchase orders. Existing ordered purchase orders
+are treated as commitments made before the simulation horizon; if received in the
+horizon, they are paid on receipt, but are not counted as new commitments. Draft orders
+are not placed and do not enter the simulation. Purchase orders are received in full
+on their expected arrival day; partial fulfillment is not modeled. Revenue is collected
+immediately, and no accounts payable/receivable, taxes, or operating expenses are
+modeled. Payments happen before that day's sales revenue in the event sequence, and
+peak funding measures the maximum cash deficit at both points. Consequently operating
+profit is not calculated.
 
-This reflects the cost of goods at the time of the simulation scenario, not historical weighted average cost.
+A zero-day lead time means a newly placed replenishment order arrives immediately after
+the current day's demand and sales events, because replenishment is evaluated after sales.
+It is paid and added to inventory that day, but cannot satisfy demand that has already
+occurred; it is available for the next day's sales. Purchase orders already expected on
+the current simulation date are received before that day's demand, as in event 1.
+
+The simulation horizon includes its start date and the next `horizon_days - 1` calendar
+dates. An existing order due before the start date is treated as overdue and received on
+day 1; an order due on a horizon date is received on that day, including the final day.
+An order due after the final date remains on order for replenishment-position calculations,
+but is not received, paid, or added to inventory within the simulation results. If an
+expected date is absent, its arrival date is estimated as `order_date + supplier lead time`.
+Simulation and purchase-order dates are compared as calendar dates: offset-aware timestamps
+are converted to UTC first, while naive dates/datetimes use their written calendar date
+without timezone conversion. The default simulation start uses the host's local calendar date.
 
 ## Simplifications & Limitations
 
@@ -202,7 +344,7 @@ This reflects the cost of goods at the time of the simulation scenario, not hist
 | Discounts | Not modeled (single selling price per product) |
 | Wastage/Spoilage | Not modeled (perpetual shelf life) |
 | Taxes | Not modeled (prices are pre-tax) |
-| Payment Timing | Immediate cash flow (no accounts payable/receivable) |
+| Payment Timing | Supplier payments happen at receipt; revenue is collected immediately |
 | Operating Expenses | Not included (rent, salaries, utilities) |
 | Gross vs Net Profit | Only gross profit calculated; net profit requires OpEx |
 | Backorders | Lost sales only (no backorder fulfillment) |
@@ -250,7 +392,7 @@ These exact values are verified in `tests/test_simulation.py`.
 Each simulation result includes:
 ```json
 {
-  "methodology_version": "1.0.0",
+  "methodology_version": "1.1.0",
   "run_at": "2024-01-15T10:30:00Z",
   "assumptions": { ... }
 }
@@ -317,7 +459,7 @@ When comparing scenarios, FlowTwin computes:
 
 Metrics compared:
 - Revenue, COGS, Gross Profit
-- Purchasing Expenditure
+- Supplier Cash Payments, Purchase Commitments
 - Ending Stock, Ending Inventory Value
 - Stockout Days, Unmet Demand Units
 - Demand Fulfillment Rate

@@ -93,11 +93,11 @@ def export_comparison():
     writer.writerow(['FlowTwin Scenario Comparison Report'])
     writer.writerow(['Business:', demo_data['business']['name']])
     writer.writerow(['Generated:', datetime.now().strftime('%Y-%m-%d %H:%M:%S')])
-    writer.writerow(['Methodology Version:', '1.0.0'])
+    writer.writerow(['Methodology Version:', '1.1.0'])
     writer.writerow([])
     writer.writerow([
         'Scenario', 'Horizon (Days)', 'Revenue (₹)', 'COGS (₹)', 'Gross Profit (₹)',
-        'Purchasing (₹)', 'Ending Stock', 'Ending Inventory Value (₹)',
+        'Supplier Cash Payments (₹)', 'Purchase Commitments (₹)', 'Ending Stock', 'Ending Inventory Value (₹)',
         'Stockout Days', 'Unmet Demand', 'Fulfillment Rate (%)', 'Peak Funding (₹)'
     ])
 
@@ -111,6 +111,7 @@ def export_comparison():
             f"{result['total_cogs']:,.2f}",
             f"{result['gross_profit']:,.2f}",
             f"{result['purchasing_expenditure']:,.2f}",
+            f"{result['purchase_commitments']:,.2f}",
             result['ending_stock'],
             f"{result['ending_inventory_value']:,.2f}",
             result['stockout_days'],
@@ -125,7 +126,8 @@ def export_comparison():
     writer.writerow(['Comparison vs Baseline'])
     writer.writerow([
         'Scenario', 'Revenue Diff (₹)', 'Revenue %', 'Profit Diff (₹)', 'Profit %',
-        'Unmet Demand Diff', 'Fulfillment Rate Diff (%)'
+        'Unmet Demand Diff', 'Fulfillment Rate Diff (%)',
+        'Supplier Cash Payments Diff (₹)', 'Purchase Commitments Diff (₹)'
     ])
 
     for name, result in results[1:]:
@@ -135,6 +137,8 @@ def export_comparison():
         profit_pct = (profit_diff / baseline_result['gross_profit'] * 100) if baseline_result['gross_profit'] else 0
         unmet_diff = result['unmet_demand_units'] - baseline_result['unmet_demand_units']
         fulfill_diff = (result['demand_fulfillment_rate'] - baseline_result['demand_fulfillment_rate']) * 100
+        payments_diff = result['purchasing_expenditure'] - baseline_result['purchasing_expenditure']
+        commitments_diff = result['purchase_commitments'] - baseline_result['purchase_commitments']
 
         writer.writerow([
             name,
@@ -144,6 +148,8 @@ def export_comparison():
             f"{profit_pct:.1f}%",
             unmet_diff,
             f"{fulfill_diff:.1f}%",
+            f"{payments_diff:,.2f}",
+            f"{commitments_diff:,.2f}",
         ])
 
     output.seek(0)

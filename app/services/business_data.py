@@ -50,9 +50,19 @@ class BusinessDataService:
         user_id = current_user.get_id()
         if current_user.role == 'owner' and owner_id and str(owner_id) != user_id:
             raise BusinessAccessError('The account is not authorized for this business.')
+        if current_user.role not in {'owner', 'manager', 'viewer'}:
+            raise BusinessAccessError('The account role is not authorized.')
         if for_import and current_user.role not in {'owner', 'manager'}:
             raise BusinessAccessError('This account is not allowed to import business data.')
 
+        return business_id, business
+
+    @classmethod
+    def require_mutation_access(cls):
+        """Require an owner or manager before mutating private business data."""
+        business_id, business = cls.require_current_business()
+        if current_user.role not in {'owner', 'manager'}:
+            raise BusinessAccessError('This account is not allowed to modify business data.')
         return business_id, business
 
     @classmethod

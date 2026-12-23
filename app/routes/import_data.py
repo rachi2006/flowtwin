@@ -400,7 +400,7 @@ def load_demo_data():
         flash('Sample data can only be saved from the demo session.', 'error')
         return redirect(url_for('import_data.import_index'))
     if mongo.db is None:
-        flash('MongoDB is not configured. Set MONGODB_URI and restart the app.', 'error')
+        flash('MongoDB is not configured. Set MONGO_URI and restart the app.', 'error')
         return redirect(url_for('import_data.import_index'))
 
     demo_data = DemoDataService.get_all_demo_data()

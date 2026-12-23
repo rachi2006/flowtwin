@@ -7,17 +7,17 @@ from app.simulation.state import SimProductState
 @dataclass
 class ReplenishmentPolicy:
     """
-    Replenishment policy for inventory simulation.
+    Daily-checked order-up-to policy for inventory simulation.
 
-    Implements a (s, Q) policy variant:
+    Implements an (s, S)-style policy variant:
     - Reorder point (s) = adjusted_reorder_point
     - Order quantity (Q) = target_inventory_position - current_inventory_position
-    - Target = demand during (lead_time + review_period) + safety_stock
+    - Target = demand during (lead_time + review_period_days) + safety_stock
 
     This avoids duplicate orders by checking inventory position (on_hand + on_order).
     """
 
-    review_period_days: int = 14  # Periodic review interval
+    review_period_days: int = 14  # Coverage window used to calculate the target position
 
     def calculate_order_quantity(
         self,

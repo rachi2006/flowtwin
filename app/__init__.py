@@ -123,7 +123,9 @@ def create_app(config_name=None):
 
     @app.errorhandler(413)
     def file_too_large(error):
-        from flask import render_template, flash, redirect, url_for
+        from flask import jsonify, render_template, flash, redirect, request, url_for
+        if request.is_json or request.path.startswith(('/api/', '/simulation/', '/scenarios/')):
+            return jsonify({'error': 'Request body exceeds the 16 MB limit.'}), 413
         flash('File too large. Maximum size is 16 MB.', 'error')
         return redirect(url_for('import_data.import_index'))
 

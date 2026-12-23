@@ -93,9 +93,10 @@ class SimulationResult:
 
     # Metadata
     simulation_horizon: int = 0
-    methodology_version: str = '1.0.0'
+    methodology_version: str = '1.1.0'
     run_at: datetime = field(default_factory=datetime.utcnow)
     assumptions: Optional[ScenarioAssumptions] = None
+    purchase_commitments: float = 0.0
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -105,6 +106,7 @@ class SimulationResult:
             'total_cogs': self.total_cogs,
             'gross_profit': self.gross_profit,
             'purchasing_expenditure': self.purchasing_expenditure,
+            'purchase_commitments': self.purchase_commitments,
             'ending_stock': self.ending_stock,
             'ending_inventory_value': self.ending_inventory_value,
             'stockout_days': self.stockout_days,
@@ -128,6 +130,7 @@ class SimulationResult:
             total_cogs=data.get('total_cogs', 0.0),
             gross_profit=data.get('gross_profit', 0.0),
             purchasing_expenditure=data.get('purchasing_expenditure', 0.0),
+            purchase_commitments=data.get('purchase_commitments', 0.0),
             ending_stock=data.get('ending_stock', 0),
             ending_inventory_value=data.get('ending_inventory_value', 0.0),
             stockout_days=data.get('stockout_days', 0),
@@ -137,7 +140,7 @@ class SimulationResult:
             product_results=data.get('product_results', {}),
             daily_results=data.get('daily_results', []),
             simulation_horizon=data.get('simulation_horizon', 0),
-            methodology_version=data.get('methodology_version', '1.0.0'),
+            methodology_version=data.get('methodology_version', '1.1.0'),
             run_at=data.get('run_at', datetime.utcnow()),
         )
         if data.get('assumptions'):
@@ -164,6 +167,7 @@ class Scenario:
         status=STATUS_DRAFT,
         is_baseline=False,
         _id=None,
+        simulation_start_date=None,
     ):
         self.id = str(_id) if _id else None
         self.business_id = str(business_id)
@@ -177,7 +181,8 @@ class Scenario:
         self.created_at = datetime.utcnow()
         self.updated_at = datetime.utcnow()
         self.run_at = None
-        self.methodology_version = '1.0.0'
+        self.methodology_version = '1.1.0'
+        self.simulation_start_date = simulation_start_date
 
     def to_dict(self):
         """Convert to dictionary for MongoDB storage."""
@@ -195,6 +200,7 @@ class Scenario:
             'updated_at': self.updated_at,
             'run_at': self.run_at,
             'methodology_version': self.methodology_version,
+            'simulation_start_date': self.simulation_start_date,
         }
 
     @classmethod
@@ -212,11 +218,13 @@ class Scenario:
             status=data.get('status', cls.STATUS_DRAFT),
             is_baseline=data.get('is_baseline', False),
             _id=data.get('_id'),
+            simulation_start_date=data.get('simulation_start_date'),
         )
         scenario.created_at = data.get('created_at', datetime.utcnow())
         scenario.updated_at = data.get('updated_at', datetime.utcnow())
         scenario.run_at = data.get('run_at')
-        scenario.methodology_version = data.get('methodology_version', '1.0.0')
+        scenario.methodology_version = data.get('methodology_version', '1.1.0')
+        scenario.simulation_start_date = data.get('simulation_start_date')
         return scenario
 
     def __repr__(self):

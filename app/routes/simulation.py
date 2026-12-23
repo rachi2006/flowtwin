@@ -5,7 +5,12 @@ from flask_login import login_required
 from datetime import datetime
 
 from app.services.business_data import BusinessDataService
+from app.services.demand_forecast import evaluate_forecast, forecast_next_day
 from app.services.inventory import InventoryService
+from app.services.simulation_validation import (
+    validate_simulation_assumptions,
+    validate_simulation_collection_sizes,
+)
 from app.simulation.engine import (
     SimulationEngine,
     create_baseline_assumptions,
@@ -52,61 +57,109 @@ def index():
 @login_required
 def run_simulation():
     """Run a simulation with the given assumptions."""
+    try:
+        allowed_fields = (
+            set(ScenarioAssumptions().to_dict())
+            | {'horizon', 'demand_method', 'spike_day', 'spike_multiplier', 'csrf_token'}
+        )
+        unknown = set(request.form) - allowed_fields
+        if unknown:
+            raise ValueError(f"Unknown simulation field: {sorted(unknown)[0]}.")
+        if any(len(values) > 1 for _, values in request.form.lists()):
+            raise ValueError('Each simulation field must be provided only once.')
+        if 'horizon' in request.form and 'horizon_days' in request.form:
+            raise ValueError('Provide only one of horizon or horizon_days.')
+
+        raw_assumptions = {}
+        for field in ScenarioAssumptions().to_dict():
+            form_field = 'horizon' if field == 'horizon_days' else field
+            if form_field in request.form:
+                raw_assumptions[field] = request.form.get(form_field)
+        if 'horizon_days' in request.form:
+            raw_assumptions['horizon_days'] = request.form.get('horizon_days')
+
+        spike_day = request.form.get('spike_day', '').strip()
+        spike_multiplier = request.form.get('spike_multiplier', '').strip()
+        if bool(spike_day) != bool(spike_multiplier):
+            raise ValueError('Enter both a demand spike day and its multiplier.')
+        if spike_day:
+            if 'demand_spike_days' in raw_assumptions:
+                raise ValueError('Specify demand spikes only once.')
+            raw_assumptions['demand_spike_days'] = {
+                spike_day: spike_multiplier,
+            }
+
+        assumptions = validate_simulation_assumptions(raw_assumptions)
+        demand_method = request.form.get('demand_method', 'configured')
+        if demand_method not in {'configured', 'moving_average'}:
+            raise ValueError('Choose a supported demand forecast method.')
+    except ValueError as e:
+        return jsonify({'error': f'Invalid input: {str(e)}'}), 400
+
     demo_data = get_business_data()
     products = demo_data['products']
     suppliers = demo_data['suppliers']
     sales_records = demo_data['sales_records']
     purchase_orders = demo_data['purchase_orders']
-
-    # Parse assumptions from request
     try:
-        horizon = int(request.form.get('horizon', 30))
-        demand_multiplier = float(request.form.get('demand_multiplier', 1.0))
-        lead_time_multiplier = float(request.form.get('lead_time_multiplier', 1.0))
-        selling_price_multiplier = float(request.form.get('selling_price_multiplier', 1.0))
-        purchase_cost_multiplier = float(request.form.get('purchase_cost_multiplier', 1.0))
-        safety_stock_multiplier = float(request.form.get('safety_stock_multiplier', 1.0))
-        reorder_point_multiplier = float(request.form.get('reorder_point_multiplier', 1.0))
-        order_quantity_multiplier = float(request.form.get('order_quantity_multiplier', 1.0))
-        demand_mode = request.form.get('demand_mode', 'fixed')
-        price_elasticity = float(request.form.get('price_elasticity', -0.5))
-
-        # Parse demand spikes
-        demand_spike_days = {}
-        spike_day = request.form.get('spike_day')
-        spike_multiplier = request.form.get('spike_multiplier')
-        if spike_day and spike_multiplier:
-            demand_spike_days[int(spike_day)] = float(spike_multiplier)
-
-        assumptions = ScenarioAssumptions(
-            horizon_days=horizon,
-            demand_multiplier=demand_multiplier,
-            lead_time_multiplier=lead_time_multiplier,
-            selling_price_multiplier=selling_price_multiplier,
-            purchase_cost_multiplier=purchase_cost_multiplier,
-            safety_stock_multiplier=safety_stock_multiplier,
-            reorder_point_multiplier=reorder_point_multiplier,
-            order_quantity_multiplier=order_quantity_multiplier,
-            demand_mode=demand_mode,
-            price_elasticity=price_elasticity,
-            demand_spike_days=demand_spike_days,
+        validate_simulation_collection_sizes(
+            products,
+            suppliers,
+            purchase_orders,
+            sales_records,
+            horizon_days=assumptions.horizon_days,
         )
-    except ValueError as e:
-        return jsonify({'error': f'Invalid input: {str(e)}'}), 400
+    except ValueError as error:
+        return jsonify({'error': f'Invalid simulation data: {error}'}), 400
 
     # Run simulation
+    demand_forecasts = {}
+    forecast_report = None
+    if demand_method == 'moving_average':
+        forecast_products = []
+        try:
+            for product in products:
+                product_id = product['product_id']
+                prediction = forecast_next_day(sales_records, product_id)
+                evaluation = evaluate_forecast(sales_records, product_id)
+                applied = prediction['status'] == 'ok'
+                if applied:
+                    demand_forecasts[product_id] = prediction['forecast']
+                forecast_products.append({
+                    **prediction,
+                    'applied': applied,
+                    'fallback_demand': (
+                        None if applied else product.get('avg_daily_demand', 0)
+                    ),
+                    'evaluation': evaluation,
+                })
+        except (TypeError, ValueError):
+            return jsonify({'error': 'Historical sales data could not be forecast.'}), 422
+
+        forecast_report = {
+            'method': 'trailing_moving_average',
+            'window_days': 7,
+            'evaluation_test_days': 7,
+            'products': forecast_products,
+        }
+
     engine = SimulationEngine()
-    result = engine.run_simulation(
-        products=products,
-        suppliers=suppliers,
-        purchase_orders=purchase_orders,
-        sales_records=sales_records,
-        assumptions=assumptions,
-    )
+    try:
+        result = engine.run_simulation(
+            products=products,
+            suppliers=suppliers,
+            purchase_orders=purchase_orders,
+            sales_records=sales_records,
+            assumptions=assumptions,
+            demand_forecasts=demand_forecasts,
+        )
+    except ValueError as error:
+        return jsonify({'error': f'Invalid simulation input: {error}'}), 400
 
     return jsonify({
         'success': True,
         'result': result.to_dict(),
+        'demand_forecast': forecast_report,
     })
 
 
@@ -114,14 +167,6 @@ def run_simulation():
 @login_required
 def quick_scenario(scenario_type):
     """Run a predefined quick scenario."""
-    demo_data = get_business_data()
-    products = demo_data['products']
-    suppliers = demo_data['suppliers']
-    sales_records = demo_data['sales_records']
-    purchase_orders = demo_data['purchase_orders']
-
-    horizon = int(request.args.get('horizon', 30))
-
     scenario_map = {
         'baseline': create_baseline_assumptions,
         'demand_increase': lambda h: create_demand_increase_assumptions(h, 1.2),
@@ -133,16 +178,33 @@ def quick_scenario(scenario_type):
     if scenario_type not in scenario_map:
         return jsonify({'error': 'Unknown scenario type'}), 400
 
-    assumptions = scenario_map[scenario_type](horizon)
+    if set(request.args) - {'horizon'}:
+        return jsonify({'error': 'Unknown quick-scenario query parameter.'}), 400
+    try:
+        horizon = validate_simulation_assumptions({
+            'horizon_days': request.args.get('horizon', 30),
+        }).horizon_days
+        assumptions = scenario_map[scenario_type](horizon)
+    except ValueError as error:
+        return jsonify({'error': f'Invalid input: {error}'}), 400
+
+    demo_data = get_business_data()
+    products = demo_data['products']
+    suppliers = demo_data['suppliers']
+    sales_records = demo_data['sales_records']
+    purchase_orders = demo_data['purchase_orders']
 
     engine = SimulationEngine()
-    result = engine.run_simulation(
-        products=products,
-        suppliers=suppliers,
-        purchase_orders=purchase_orders,
-        sales_records=sales_records,
-        assumptions=assumptions,
-    )
+    try:
+        result = engine.run_simulation(
+            products=products,
+            suppliers=suppliers,
+            purchase_orders=purchase_orders,
+            sales_records=sales_records,
+            assumptions=assumptions,
+        )
+    except ValueError as error:
+        return jsonify({'error': f'Invalid simulation input: {error}'}), 400
 
     return jsonify({
         'success': True,

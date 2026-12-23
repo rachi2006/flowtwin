@@ -71,6 +71,15 @@
           <div class="form-help">Choose how many days to include in this what-if.</div>
         </div>
 
+        <div class="form-group">
+          <label class="form-label" for="demand_method">Demand baseline</label>
+          <select id="demand_method" name="demand_method" class="form-select">
+            <option value="configured" selected>Product's configured daily demand</option>
+            <option value="moving_average">7-day moving average (when history is sufficient)</option>
+          </select>
+          <div class="form-help">The moving average uses historical sales and falls back to configured demand when fewer than 7 calendar days are available.</div>
+        </div>
+
         <details class="advanced-settings">
           <summary>
             <span>Fine-tune the assumptions</span>
@@ -101,7 +110,7 @@
         <div class="form-group" id="elasticityGroup" style="display: none;">
           <label class="form-label" for="price_elasticity">Price Elasticity</label>
           <input type="number" id="price_elasticity" name="price_elasticity" class="form-input" value="-0.5" step="0.1" min="-2" max="0">
-          <div class="form-help">Negative value: price ↑ → demand ↓. Default -0.5 means 10% price increase → 5% demand decrease.</div>
+          <div class="form-help">Assumed constant elasticity, not measured customer behavior. At -0.5, a 10% price increase reduces expected demand by about 4.7%; prices must remain positive.</div>
         </div>
 
         <div class="form-group">
@@ -210,6 +219,26 @@
     </header>
     <div class="card-body">
       <div id="simulationError" class="simulation-error" role="alert" hidden></div>
+      <details id="demandForecastDetails" class="advanced-settings" hidden>
+        <summary>
+          <span>Forecast and holdout evaluation</span>
+          <small>Moving average compared with a last-day naive forecast</small>
+        </summary>
+        <div class="table-container">
+          <table class="table">
+            <thead>
+              <tr>
+                <th>Product</th>
+                <th>Demand used</th>
+                <th>Moving average (MAE / WAPE)</th>
+                <th>Naive last day (MAE / WAPE)</th>
+                <th>Evaluation</th>
+              </tr>
+            </thead>
+            <tbody id="demandForecastTable"></tbody>
+          </table>
+        </div>
+      </details>
       <!-- Loading State -->
       <div id="loadingState" class="loading" style="display: none;">
         <div class="spinner"></div>
@@ -318,6 +347,8 @@ document.addEventListener('DOMContentLoaded', function() {
   const resultsContent = document.getElementById('resultsContent');
   const simulationError = document.getElementById('simulationError');
   const resultsSubtitle = document.getElementById('resultsSubtitle');
+  const demandForecastDetails = document.getElementById('demandForecastDetails');
+  const demandForecastTable = document.getElementById('demandForecastTable');
   const resultsKpis = document.getElementById('resultsKpis');
   const timeseriesChart = document.getElementById('timeseriesChart');
   const productsChart = document.getElementById('productsChart');
@@ -514,7 +545,7 @@ document.addEventListener('DOMContentLoaded', function() {
         throw new Error(result.error || 'Simulation failed');
       }
 
-      displayResults(result.result);
+      displayResults(result.result, result.demand_forecast);
     } catch (error) {
       simulationError.textContent = `We couldn't run this scenario: ${error.message}`;
       simulationError.hidden = false;
@@ -527,10 +558,11 @@ document.addEventListener('DOMContentLoaded', function() {
     }
   }
 
-  function displayResults(result) {
+  function displayResults(result, demandForecast) {
     emptyState.style.display = 'none';
     resultsContent.style.display = 'block';
     resultsSubtitle.textContent = `Simulation covers ${result.simulation_horizon} days • based on your chosen assumptions`;
+    renderDemandForecast(demandForecast);
 
     // KPIs
     const fulfillmentPct = (result.demand_fulfillment_rate * 100).toFixed(1);
@@ -551,7 +583,11 @@ document.addEventListener('DOMContentLoaded', function() {
       </article>
       <article class="kpi-card">
         <div class="kpi-icon" style="background: linear-gradient(135deg, #8b5cf6, #7c3aed);"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></div>
-        <div class="kpi-content"><div class="kpi-label">Supplier purchases</div><div class="kpi-value">${FlowTwin.formatCurrency(result.purchasing_expenditure)}</div></div>
+        <div class="kpi-content"><div class="kpi-label">Supplier cash payments</div><div class="kpi-value">${FlowTwin.formatCurrency(result.purchasing_expenditure)}</div></div>
+      </article>
+      <article class="kpi-card">
+        <div class="kpi-icon" style="background: linear-gradient(135deg, #0ea5e9, #0284c7);"><svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2"><path d="M4 4h16v16H4z"/><path d="M8 8h8M8 12h8M8 16h4"/></svg></div>
+        <div class="kpi-content"><div class="kpi-label">Purchase commitments</div><div class="kpi-value">${FlowTwin.formatCurrency(result.purchase_commitments)}</div></div>
       </article>
       <article class="kpi-card">
         <div class="kpi-icon units"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg></div>
@@ -581,7 +617,8 @@ document.addEventListener('DOMContentLoaded', function() {
           datasets: [
             { label: 'Revenue', data: daily.map(d => d.total_revenue), borderColor: '#10b981', backgroundColor: 'rgba(16,185,129,0.1)', fill: true, tension: 0.3, pointRadius: 0, pointHoverRadius: 4, yAxisID: 'y' },
             { label: 'Gross Profit', data: daily.map(d => d.gross_profit), borderColor: '#06d6a0', backgroundColor: 'rgba(6,214,160,0.1)', fill: true, tension: 0.3, pointRadius: 0, pointHoverRadius: 4, yAxisID: 'y' },
-            { label: 'Purchasing', data: daily.map(d => d.total_purchasing), borderColor: '#8b5cf6', backgroundColor: 'rgba(139,92,246,0.1)', fill: true, tension: 0.3, pointRadius: 0, pointHoverRadius: 4, yAxisID: 'y' },
+            { label: 'Supplier cash payments', data: daily.map(d => d.total_purchasing), borderColor: '#8b5cf6', backgroundColor: 'rgba(139,92,246,0.1)', fill: true, tension: 0.3, pointRadius: 0, pointHoverRadius: 4, yAxisID: 'y' },
+            { label: 'Purchase commitments', data: daily.map(d => d.purchase_commitments), borderColor: '#0ea5e9', backgroundColor: 'rgba(14,165,233,0.1)', fill: false, tension: 0.3, pointRadius: 0, pointHoverRadius: 4, yAxisID: 'y' },
             { label: 'Ending Stock', data: daily.map(d => d.ending_stock), borderColor: '#3b82f6', backgroundColor: 'rgba(59,130,246,0.1)', fill: false, tension: 0.3, pointRadius: 0, pointHoverRadius: 4, yAxisID: 'y1', borderDash: [5, 5] },
             { label: 'Unmet Demand', data: daily.map(d => d.total_unmet), borderColor: '#ef4444', backgroundColor: 'rgba(239,68,68,0.1)', fill: true, tension: 0.3, pointRadius: 0, pointHoverRadius: 4, yAxisID: 'y1' },
           ]
@@ -598,7 +635,7 @@ document.addEventListener('DOMContentLoaded', function() {
       // Cash Flow Chart
       let cumulativeCashFlow = 0;
       const cumulative = daily.map(d => {
-        cumulativeCashFlow += d.total_revenue - d.total_cogs - d.total_purchasing;
+        cumulativeCashFlow += d.net_cash_flow;
         return cumulativeCashFlow;
       });
 
@@ -607,7 +644,7 @@ document.addEventListener('DOMContentLoaded', function() {
         data: {
           labels: daily.map(d => d.date.substring(5)),
           datasets: [
-            { label: 'Daily Net Cash Flow', data: daily.map(d => d.total_revenue - d.total_cogs - d.total_purchasing), borderColor: '#06d6a0', backgroundColor: 'rgba(6,214,160,0.1)', fill: true, tension: 0.3, pointRadius: 0, pointHoverRadius: 4, yAxisID: 'y' },
+            { label: 'Daily Net Cash Flow', data: daily.map(d => d.net_cash_flow), borderColor: '#06d6a0', backgroundColor: 'rgba(6,214,160,0.1)', fill: true, tension: 0.3, pointRadius: 0, pointHoverRadius: 4, yAxisID: 'y' },
             { label: 'Cumulative', data: cumulative, borderColor: '#3b82f6', backgroundColor: 'rgba(59,130,246,0.1)', fill: true, tension: 0.3, pointRadius: 0, pointHoverRadius: 4, yAxisID: 'y', borderWidth: 2 },
           ]
         },
@@ -660,6 +697,31 @@ document.addEventListener('DOMContentLoaded', function() {
       `).join('');
     }
 
+  }
+
+  function renderDemandForecast(report) {
+    demandForecastTable.replaceChildren();
+    demandForecastDetails.hidden = !report;
+    if (!report) return;
+
+    report.products.forEach(product => {
+      const row = demandForecastTable.insertRow();
+      row.insertCell().textContent = product.product_id;
+      row.insertCell().textContent = product.applied
+        ? `${Number(product.forecast).toFixed(2)} units/day (for ${product.forecast_date})`
+        : `Configured fallback: ${Number(product.fallback_demand || 0).toFixed(2)} units/day`;
+
+      const moving = product.evaluation.moving_average;
+      const naive = product.evaluation.naive_last_day;
+      const formatMetrics = metrics => metrics
+        ? `${metrics.mae.toFixed(2)} / ${metrics.wape === null ? 'unavailable' : `${metrics.wape.toFixed(1)}%`}`
+        : 'Insufficient history';
+      row.insertCell().textContent = formatMetrics(moving);
+      row.insertCell().textContent = formatMetrics(naive);
+      row.insertCell().textContent = product.evaluation.status === 'evaluated'
+        ? `${product.evaluation.evaluated_days} rolling one-day holdout days`
+        : `Insufficient holdout history (${product.history_days} calendar days available)`;
+    });
   }
 });
 </script>

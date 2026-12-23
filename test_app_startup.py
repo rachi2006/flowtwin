@@ -4,7 +4,7 @@ import os
 # Set environment before importing app
 os.environ['FLASK_ENV'] = 'development'
 os.environ['DEMO_MODE_ENABLED'] = 'true'
-os.environ['MONGODB_URI'] = 'mongodb://localhost:27017'
+os.environ['MONGO_URI'] = 'mongodb://localhost:27017'
 os.environ['MONGODB_DB_NAME'] = 'flowtwin'
 os.environ['SECRET_KEY'] = 'test-dev-key'
 

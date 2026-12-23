@@ -202,10 +202,10 @@ def generate_rule_based_response(question: str, result: dict, demo_data: dict) -
                 'current_gross_profit': gross_profit,
                 'gross_margin': f'{(gross_profit/total_revenue*100):.1f}%' if total_revenue > 0 else 'N/A',
             },
-            'comparison': 'A 10% price increase with fixed demand increases gross profit by ~10%. With elastic demand, volume loss may offset gains.',
+            'comparison': 'A 10% price increase with fixed demand increases revenue by 10% before inventory effects. Under the assumed constant elasticity of -0.5, expected volume falls by about 4.7%; actual results may differ.',
             'recommendation': 'Test price changes in the Simulation Lab using both fixed and elastic demand modes.',
             'tradeoffs_risks': 'Price increases may reduce competitiveness. Price decreases require volume increases to maintain profit.',
-            'assumptions': 'Default price elasticity is -0.5 (10% price increase → 5% demand decrease). Adjust based on product category.',
+            'assumptions': 'Elastic demand uses a user-selected constant-elasticity scenario assumption, not measured customer behavior. At the default -0.5, demand scales by (new price / base price)^-0.5; a 10% price increase implies about a 4.7% decrease in expected demand. Adjust and validate the assumption for each product category.',
             'next_action': 'Run price scenario simulations for key product categories separately.',
         }
 

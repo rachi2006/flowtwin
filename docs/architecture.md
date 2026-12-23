@@ -192,7 +192,8 @@ products = mongo.db.products.find({'business_id': ObjectId(business_id)})
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `SECRET_KEY` | Yes (prod) | dev key | Flask session secret |
-| `MONGODB_URI` | No | localhost | MongoDB connection string |
+| `MONGO_URI` | No | localhost | Canonical MongoDB connection string |
+| `MONGODB_URI` | No | - | Legacy fallback for MONGO_URI |
 | `MONGODB_DB_NAME` | No | flowtwin | Database name |
 | `FLASK_ENV` | No | development | Environment name |
 | `DEMO_MODE_ENABLED` | No | true | Enable demo dataset |
@@ -219,7 +220,8 @@ python app.py
 ### Production
 - Use WSGI server (Gunicorn/uWSGI)
 - Set `FLASK_ENV=production`
-- Configure `SECRET_KEY` and `MONGODB_URI`
+- Configure `SECRET_KEY` and `MONGO_URI`
+- `MONGO_URI` wins if both `MONGO_URI` and legacy `MONGODB_URI` are set
 - Enable HTTPS and `SESSION_COOKIE_SECURE=true`
 - Run behind reverse proxy (Nginx)
 

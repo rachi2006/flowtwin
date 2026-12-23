@@ -75,7 +75,7 @@ Edit `.env` with your settings:
 ```env
 # Required for production
 SECRET_KEY=generate-with-python -c "import secrets; print(secrets.token_hex(32))"
-MONGODB_URI=mongodb://localhost:27017
+MONGO_URI=mongodb://localhost:27017/flowtwin
 MONGODB_DB_NAME=flowtwin
 
 # Optional: Enable the OpenAI-powered AI Advisor
@@ -86,6 +86,26 @@ AI_ADVISOR_MODEL=gpt-4o-mini
 # Optional: Session security (requires HTTPS)
 SESSION_COOKIE_SECURE=false
 ```
+
+`MONGO_URI` is the canonical database variable. `MONGODB_URI` remains supported for
+backward compatibility only when `MONGO_URI` is not set. If both variables are present,
+`MONGO_URI` takes precedence.
+
+On Windows PowerShell, configure a local or deployed environment explicitly:
+
+```powershell
+$env:MONGO_URI = "mongodb://localhost:27017/flowtwin"
+$env:MONGODB_DB_NAME = "flowtwin"
+$env:FLASK_ENV = "development"
+$env:DEMO_MODE_ENABLED = "true"
+python app.py
+```
+
+For production, set `FLASK_ENV=production`, `SECRET_KEY`, and `MONGO_URI` in the
+hosting platform's environment settings. Do not commit the URI or place credentials
+in repository files. The application does not log database credentials and startup
+fails safely when the production database configuration is missing or malformed.
+`SECRET_KEY` must be at least 32 characters and must not use a development placeholder.
 
 When OpenAI is enabled, FlowTwin sends your question and a summary of the current
 simulation (including its highest-risk products) to OpenAI to generate the answer.

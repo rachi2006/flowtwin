@@ -5,11 +5,94 @@
 {% block page_title %}Scenario Comparison{% endblock %}
 
 {% block content %}
+{% macro assumption_fields(assumptions) %}
+  <div class="form-row">
+    <label class="form-group">Demand multiplier
+      <input class="form-input" type="number" name="demand_multiplier" min="0" max="100" step="0.1" required value="{{ assumptions.demand_multiplier }}">
+    </label>
+    <label class="form-group">Lead-time multiplier
+      <input class="form-input" type="number" name="lead_time_multiplier" min="0" max="100" step="0.1" required value="{{ assumptions.lead_time_multiplier }}">
+    </label>
+    <label class="form-group">Lead-time override (days)
+      <input class="form-input" type="number" name="lead_time_override" min="0" max="3650" value="{{ assumptions.lead_time_override if assumptions.lead_time_override is not none else '' }}">
+    </label>
+    <label class="form-group">Selling-price multiplier
+      <input class="form-input" type="number" name="selling_price_multiplier" min="0" max="100" step="0.1" required value="{{ assumptions.selling_price_multiplier }}">
+    </label>
+    <label class="form-group">Purchase-cost multiplier
+      <input class="form-input" type="number" name="purchase_cost_multiplier" min="0" max="100" step="0.1" required value="{{ assumptions.purchase_cost_multiplier }}">
+    </label>
+    <label class="form-group">Safety-stock multiplier
+      <input class="form-input" type="number" name="safety_stock_multiplier" min="0" max="100" step="0.1" required value="{{ assumptions.safety_stock_multiplier }}">
+    </label>
+    <label class="form-group">Safety-stock override (units)
+      <input class="form-input" type="number" name="safety_stock_override" min="0" max="3650" value="{{ assumptions.safety_stock_override if assumptions.safety_stock_override is not none else '' }}">
+    </label>
+    <label class="form-group">Reorder-point multiplier
+      <input class="form-input" type="number" name="reorder_point_multiplier" min="0" max="100" step="0.1" required value="{{ assumptions.reorder_point_multiplier }}">
+    </label>
+    <label class="form-group">Order-quantity multiplier
+      <input class="form-input" type="number" name="order_quantity_multiplier" min="0" max="100" step="0.1" required value="{{ assumptions.order_quantity_multiplier }}">
+    </label>
+    <label class="form-group">Simulation horizon (days)
+      <input class="form-input" type="number" name="horizon_days" min="1" max="365" required value="{{ assumptions.horizon_days }}">
+    </label>
+    <label class="form-group">Demand model
+      <select class="form-select" name="demand_mode">
+        <option value="fixed" {% if assumptions.demand_mode == 'fixed' %}selected{% endif %}>Fixed</option>
+        <option value="elastic" {% if assumptions.demand_mode == 'elastic' %}selected{% endif %}>Price elastic</option>
+      </select>
+    </label>
+    <label class="form-group">Price elasticity
+      <input class="form-input" type="number" name="price_elasticity" min="-10" max="10" step="0.1" required value="{{ assumptions.price_elasticity }}">
+    </label>
+  </div>
+  <label class="form-group">Demand spikes (JSON day: multiplier)
+    <textarea class="form-textarea" name="demand_spike_days" rows="2" placeholder='{"7": 1.5}'>{{ assumptions.demand_spike_days|tojson }}</textarea>
+  </label>
+{% endmacro %}
+
 <section class="page-intro" aria-labelledby="scenarioIntroTitle">
   <span class="eyebrow">COMPARE POSSIBLE OUTCOMES</span>
   <h2 id="scenarioIntroTitle">See how different plans compare</h2>
   <p>Choose the scenarios you want to focus on. Results are estimates based on the assumptions shown, not changes to your real inventory.</p>
 </section>
+
+{% if page_error %}
+<div class="auth-alert auth-alert-error" role="alert">{{ page_error }}</div>
+{% endif %}
+{% if demo_read_only %}
+<div class="auth-alert auth-alert-info" role="status">Demo mode is read-only. Sign in to a business account to create and save scenarios.</div>
+{% endif %}
+
+{% if can_save %}
+<details class="card" style="margin-bottom: var(--space-6);" {% if not scenarios %}open{% endif %}>
+  <summary class="card-header" style="cursor: pointer;"><span class="card-title">Create a saved scenario</span></summary>
+  <div class="card-body">
+    <form action="{{ url_for('scenarios.save_scenario') }}" method="POST">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="form-row">
+        <label class="form-group">Scenario name
+          <input class="form-input" type="text" name="name" maxlength="100" required>
+        </label>
+        <label class="form-group">Description
+          <input class="form-input" type="text" name="description" maxlength="2000">
+        </label>
+      </div>
+      {{ assumption_fields(default_assumptions) }}
+      <label class="form-group">
+        <input type="checkbox" name="is_baseline" value="true" {% if default_baseline %}checked{% endif %}>
+        Use as comparison baseline
+      </label>
+      <button type="submit" class="btn btn-primary">Run and save scenario</button>
+    </form>
+  </div>
+</details>
+{% endif %}
+
+{% if can_save and not all_scenarios %}
+<div class="card" role="status"><div class="card-body">No saved scenarios yet. Run a scenario above; the first saved scenario should be your baseline.</div></div>
+{% endif %}
 
 <!-- Scenario Selector -->
 <section class="card" style="margin-bottom: var(--space-6);">
@@ -19,7 +102,7 @@
       <div style="display: flex; gap: var(--space-2); flex-wrap: wrap;">
         {% for scenario in scenarios %}
         <label style="display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); background: var(--color-bg-tertiary); border: 1px solid var(--color-border-subtle); border-radius: var(--radius-md); cursor: pointer; transition: all var(--transition-fast);">
-          <input type="checkbox" name="compare_scenarios" value="{{ scenario.id }}" {% if scenario.is_baseline %}checked disabled{% endif %} style="accent-color: var(--color-accent-primary);">
+          <input type="checkbox" name="compare_scenarios" value="{{ scenario.id }}" {% if scenario.is_baseline %}checked disabled{% endif %} {% if not scenario.comparable and not scenario.is_baseline %}disabled{% endif %} style="accent-color: var(--color-accent-primary);">
           <span>{{ scenario.name }}{% if scenario.is_baseline %} (Baseline){% endif %}</span>
         </label>
         {% endfor %}
@@ -40,7 +123,7 @@
         Run New Simulation
       </a>
     </div>
-    <p id="comparisonStatus" class="form-help" role="status" aria-live="polite">Select at least one alternative scenario to compare it with the baseline.</p>
+    <p id="comparisonStatus" class="form-help" role="status" aria-live="polite">{% if not has_baseline %}Save a baseline scenario before comparing alternatives.{% else %}Select at least one compatible alternative scenario to compare it with the baseline.{% endif %}</p>
   </div>
 </section>
 
@@ -82,9 +165,15 @@
             {% endfor %}
           </tr>
           <tr>
-            <td><strong>Purchasing Expenditure</strong></td>
+            <td><strong>Supplier Cash Payments</strong></td>
             {% for scenario in scenarios %}
             <td class="numeric" data-scenario-id="{{ scenario.id }}">{{ scenario.result.purchasing_expenditure|currency }}</td>
+            {% endfor %}
+          </tr>
+          <tr>
+            <td><strong>Purchase Commitments</strong></td>
+            {% for scenario in scenarios %}
+            <td class="numeric" data-scenario-id="{{ scenario.id }}">{{ scenario.result.purchase_commitments|currency }}</td>
             {% endfor %}
           </tr>
           <tr>
@@ -131,7 +220,7 @@
 
 <!-- Percentage Difference Table -->
 {% set baseline = scenarios|selectattr('is_baseline')|list|first %}
-{% if baseline and scenarios|length > 1 %}
+{% if baseline and comparable_count > 0 %}
 <section class="card" style="margin-top: var(--space-6);" aria-labelledby="diffTitle">
   <header class="card-header">
     <h2 class="card-title" id="diffTitle">Percentage Difference vs. Baseline</h2>
@@ -155,8 +244,8 @@
             <td><strong>Revenue</strong></td>
             {% for scenario in scenarios %}
             {% if not scenario.is_baseline and scenario.comparison %}
-            <td data-scenario-id="{{ scenario.id }}" class="numeric {% if scenario.comparison.revenue.pct > 0 %}positive{% elif scenario.comparison.revenue.pct < 0 %}negative{% endif %}">
-              {{ scenario.comparison.revenue.pct|round(1) }}%
+            <td data-scenario-id="{{ scenario.id }}" class="numeric {% if scenario.comparison.revenue.diff > 0 %}positive{% elif scenario.comparison.revenue.diff < 0 %}negative{% endif %}">
+              {{ (scenario.comparison.revenue.pct|round(1) ~ '%') if scenario.comparison.revenue.pct is not none else 'N/A' }}
               <br><small>({{ scenario.comparison.revenue.diff|currency }})</small>
             </td>
             {% endif %}
@@ -166,8 +255,8 @@
             <td><strong>COGS</strong></td>
             {% for scenario in scenarios %}
             {% if not scenario.is_baseline and scenario.comparison %}
-            <td data-scenario-id="{{ scenario.id }}" class="numeric {% if scenario.comparison.cogs.pct < 0 %}positive{% elif scenario.comparison.cogs.pct > 0 %}negative{% endif %}">
-              {{ scenario.comparison.cogs.pct|round(1) }}%
+            <td data-scenario-id="{{ scenario.id }}" class="numeric {% if scenario.comparison.cogs.diff < 0 %}positive{% elif scenario.comparison.cogs.diff > 0 %}negative{% endif %}">
+              {{ (scenario.comparison.cogs.pct|round(1) ~ '%') if scenario.comparison.cogs.pct is not none else 'N/A' }}
               <br><small>({{ scenario.comparison.cogs.diff|currency }})</small>
             </td>
             {% endif %}
@@ -177,20 +266,31 @@
             <td><strong>Gross Profit</strong></td>
             {% for scenario in scenarios %}
             {% if not scenario.is_baseline and scenario.comparison %}
-            <td data-scenario-id="{{ scenario.id }}" class="numeric {% if scenario.comparison.gross_profit.pct > 0 %}positive{% elif scenario.comparison.gross_profit.pct < 0 %}negative{% endif %}">
-              {{ scenario.comparison.gross_profit.pct|round(1) }}%
+            <td data-scenario-id="{{ scenario.id }}" class="numeric {% if scenario.comparison.gross_profit.diff > 0 %}positive{% elif scenario.comparison.gross_profit.diff < 0 %}negative{% endif %}">
+              {{ (scenario.comparison.gross_profit.pct|round(1) ~ '%') if scenario.comparison.gross_profit.pct is not none else 'N/A' }}
               <br><small>({{ scenario.comparison.gross_profit.diff|currency }})</small>
             </td>
             {% endif %}
             {% endfor %}
           </tr>
           <tr>
-            <td><strong>Purchasing Expenditure</strong></td>
+            <td><strong>Supplier Cash Payments</strong></td>
             {% for scenario in scenarios %}
             {% if not scenario.is_baseline and scenario.comparison %}
-            <td data-scenario-id="{{ scenario.id }}" class="numeric {% if scenario.comparison.purchasing_expenditure.pct < 0 %}positive{% elif scenario.comparison.purchasing_expenditure.pct > 0 %}negative{% endif %}">
-              {{ scenario.comparison.purchasing_expenditure.pct|round(1) }}%
+            <td data-scenario-id="{{ scenario.id }}" class="numeric {% if scenario.comparison.purchasing_expenditure.diff < 0 %}positive{% elif scenario.comparison.purchasing_expenditure.diff > 0 %}negative{% endif %}">
+              {{ (scenario.comparison.purchasing_expenditure.pct|round(1) ~ '%') if scenario.comparison.purchasing_expenditure.pct is not none else 'N/A' }}
               <br><small>({{ scenario.comparison.purchasing_expenditure.diff|currency }})</small>
+            </td>
+            {% endif %}
+            {% endfor %}
+          </tr>
+          <tr>
+            <td><strong>Purchase Commitments</strong></td>
+            {% for scenario in scenarios %}
+            {% if not scenario.is_baseline and scenario.comparison %}
+            <td data-scenario-id="{{ scenario.id }}" class="numeric {% if scenario.comparison.purchase_commitments.diff < 0 %}positive{% elif scenario.comparison.purchase_commitments.diff > 0 %}negative{% endif %}">
+              {{ (scenario.comparison.purchase_commitments.pct|round(1) ~ '%') if scenario.comparison.purchase_commitments.pct is not none else 'N/A' }}
+              <br><small>({{ scenario.comparison.purchase_commitments.diff|currency }})</small>
             </td>
             {% endif %}
             {% endfor %}
@@ -199,9 +299,20 @@
             <td><strong>Ending Stock</strong></td>
             {% for scenario in scenarios %}
             {% if not scenario.is_baseline and scenario.comparison %}
-            <td data-scenario-id="{{ scenario.id }}" class="numeric {% if scenario.comparison.ending_stock.pct > 0 %}positive{% elif scenario.comparison.ending_stock.pct < 0 %}negative{% endif %}">
-              {{ scenario.comparison.ending_stock.pct|round(1) }}%
+            <td data-scenario-id="{{ scenario.id }}" class="numeric {% if scenario.comparison.ending_stock.diff > 0 %}positive{% elif scenario.comparison.ending_stock.diff < 0 %}negative{% endif %}">
+              {{ (scenario.comparison.ending_stock.pct|round(1) ~ '%') if scenario.comparison.ending_stock.pct is not none else 'N/A' }}
               <br><small>({{ scenario.comparison.ending_stock.diff|number }})</small>
+            </td>
+            {% endif %}
+            {% endfor %}
+          </tr>
+          <tr>
+            <td><strong>Ending Inventory Value</strong></td>
+            {% for scenario in scenarios %}
+            {% if not scenario.is_baseline and scenario.comparison %}
+            <td data-scenario-id="{{ scenario.id }}" class="numeric">
+              {{ (scenario.comparison.ending_inventory_value.pct|round(1) ~ '%') if scenario.comparison.ending_inventory_value.pct is not none else 'N/A' }}
+              <br><small>({{ scenario.comparison.ending_inventory_value.diff|currency }})</small>
             </td>
             {% endif %}
             {% endfor %}
@@ -210,8 +321,8 @@
             <td><strong>Stockout Days</strong></td>
             {% for scenario in scenarios %}
             {% if not scenario.is_baseline and scenario.comparison %}
-            <td data-scenario-id="{{ scenario.id }}" class="numeric {% if scenario.comparison.stockout_days.pct < 0 %}positive{% elif scenario.comparison.stockout_days.pct > 0 %}negative{% endif %}">
-              {{ scenario.comparison.stockout_days.pct|round(1) }}%
+            <td data-scenario-id="{{ scenario.id }}" class="numeric {% if scenario.comparison.stockout_days.diff < 0 %}positive{% elif scenario.comparison.stockout_days.diff > 0 %}negative{% endif %}">
+              {{ (scenario.comparison.stockout_days.pct|round(1) ~ '%') if scenario.comparison.stockout_days.pct is not none else 'N/A' }}
               <br><small>({{ scenario.comparison.stockout_days.diff|number }})</small>
             </td>
             {% endif %}
@@ -221,8 +332,8 @@
             <td><strong>Unmet Demand</strong></td>
             {% for scenario in scenarios %}
             {% if not scenario.is_baseline and scenario.comparison %}
-            <td data-scenario-id="{{ scenario.id }}" class="numeric {% if scenario.comparison.unmet_demand_units.pct < 0 %}positive{% elif scenario.comparison.unmet_demand_units.pct > 0 %}negative{% endif %}">
-              {{ scenario.comparison.unmet_demand_units.pct|round(1) }}%
+            <td data-scenario-id="{{ scenario.id }}" class="numeric {% if scenario.comparison.unmet_demand_units.diff < 0 %}positive{% elif scenario.comparison.unmet_demand_units.diff > 0 %}negative{% endif %}">
+              {{ (scenario.comparison.unmet_demand_units.pct|round(1) ~ '%') if scenario.comparison.unmet_demand_units.pct is not none else 'N/A' }}
               <br><small>({{ scenario.comparison.unmet_demand_units.diff|number }})</small>
             </td>
             {% endif %}
@@ -232,7 +343,7 @@
             <td><strong>Fulfillment Rate</strong></td>
             {% for scenario in scenarios %}
             {% if not scenario.is_baseline and scenario.comparison %}
-            <td data-scenario-id="{{ scenario.id }}" class="numeric {% if scenario.comparison.demand_fulfillment_rate.pct > 0 %}positive{% elif scenario.comparison.demand_fulfillment_rate.pct < 0 %}negative{% endif %}">
+            <td data-scenario-id="{{ scenario.id }}" class="numeric {% if scenario.comparison.demand_fulfillment_rate.diff > 0 %}positive{% elif scenario.comparison.demand_fulfillment_rate.diff < 0 %}negative{% endif %}">
               {{ (scenario.comparison.demand_fulfillment_rate.diff * 100)|round(1) }}%
             </td>
             {% endif %}
@@ -242,8 +353,8 @@
             <td><strong>Peak Funding</strong></td>
             {% for scenario in scenarios %}
             {% if not scenario.is_baseline and scenario.comparison %}
-            <td data-scenario-id="{{ scenario.id }}" class="numeric {% if scenario.comparison.peak_funding_requirement.pct < 0 %}positive{% elif scenario.comparison.peak_funding_requirement.pct > 0 %}negative{% endif %}">
-              {{ scenario.comparison.peak_funding_requirement.pct|round(1) }}%
+            <td data-scenario-id="{{ scenario.id }}" class="numeric {% if scenario.comparison.peak_funding_requirement.diff < 0 %}positive{% elif scenario.comparison.peak_funding_requirement.diff > 0 %}negative{% endif %}">
+              {{ (scenario.comparison.peak_funding_requirement.pct|round(1) ~ '%') if scenario.comparison.peak_funding_requirement.pct is not none else 'N/A' }}
               <br><small>({{ scenario.comparison.peak_funding_requirement.diff|currency }})</small>
             </td>
             {% endif %}
@@ -260,7 +371,7 @@
 
 <!-- Scenario Details -->
 <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(350px, 1fr)); gap: var(--space-6); margin-top: var(--space-6);">
-  {% for scenario in scenarios %}
+  {% for scenario in all_scenarios %}
   <section class="card" aria-labelledby="scenarioDetail{{ loop.index }}" data-scenario-id="{{ scenario.id }}">
     <header class="card-header">
       <h3 class="card-title" id="scenarioDetail{{ loop.index }}">{{ scenario.name }}{% if scenario.is_baseline %} <span class="badge badge-success">Baseline</span>{% endif %}</h3>
@@ -304,8 +415,14 @@
         {% endif %}
       </div>
 
+      {% if scenario.comparison_issue and not scenario.is_baseline %}
+      <p class="form-help" role="status">{{ scenario.comparison_issue }}</p>
+      {% endif %}
       <div style="display: flex; gap: var(--space-2); flex-wrap: wrap;">
-        <a href="{{ url_for('simulation.index') }}" class="btn btn-secondary btn-sm">Re-run</a>
+        <form action="{{ url_for('scenarios.rerun_scenario', scenario_id=scenario.id) }}" method="POST" style="display: inline;">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="btn btn-secondary btn-sm">Re-run with current data</button>
+        </form>
         <a href="{{ url_for('advisor.index') }}" class="btn btn-ghost btn-sm">Ask Advisor</a>
         {% if not scenario.is_baseline %}
         <form action="{{ url_for('scenarios.delete_scenario', scenario_id=scenario.id) }}" method="POST" style="display: inline;" onsubmit="return confirm('Delete this scenario?')">
@@ -314,12 +431,33 @@
         </form>
         {% endif %}
       </div>
+      <details style="margin-top: var(--space-4);">
+        <summary style="cursor: pointer;">Edit assumptions and rerun</summary>
+        <form action="{{ url_for('scenarios.edit_scenario', scenario_id=scenario.id) }}" method="POST" style="margin-top: var(--space-3);">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="form-row">
+            <label class="form-group">Scenario name
+              <input class="form-input" type="text" name="name" maxlength="100" required value="{{ scenario.name }}">
+            </label>
+            <label class="form-group">Description
+              <input class="form-input" type="text" name="description" maxlength="2000" value="{{ scenario.description }}">
+            </label>
+          </div>
+          {{ assumption_fields(scenario.assumptions) }}
+          <label class="form-group">
+            <input type="checkbox" name="is_baseline" value="true" {% if scenario.is_baseline %}checked{% endif %}>
+            Use as comparison baseline
+          </label>
+          <button type="submit" class="btn btn-primary btn-sm">Save changes and rerun</button>
+        </form>
+      </details>
     </div>
   </section>
   {% endfor %}
 </div>
 
 <!-- Trade-offs Summary -->
+{% if scenarios %}
 <section class="card" style="margin-top: var(--space-6);">
   <header class="card-header">
     <div>
@@ -360,6 +498,7 @@
     </div>
   </div>
 </section>
+{% endif %}
 
 {% endblock %}
 
@@ -383,6 +522,23 @@ document.addEventListener('DOMContentLoaded', function() {
   runBtn.addEventListener('click', function() {
     const selected = Array.from(document.querySelectorAll('input[name="compare_scenarios"]:checked'))
       .map(checkbox => checkbox.value);
+    const baseline = document.querySelector('input[name="compare_scenarios"]:checked:disabled');
+    const alternatives = selected.filter(id => !baseline || id !== baseline.value);
+    fetch('{{ url_for("scenarios.compare_scenarios") }}', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRFToken': document.querySelector('meta[name="csrf-token"]').content
+      },
+      body: JSON.stringify({scenario_ids: alternatives})
+    }).then(response => response.json().then(data => ({ok: response.ok, data})))
+      .then(({ok, data}) => {
+        if (!ok) throw new Error(data.error || 'Comparison could not be completed.');
+        status.textContent = `Comparison ready for ${alternatives.length} alternative scenario${alternatives.length === 1 ? '' : 's'}.`;
+      })
+      .catch(error => {
+        status.textContent = error.message;
+      });
     document.querySelectorAll('[data-scenario-id]').forEach(item => {
       item.hidden = !selected.includes(item.dataset.scenarioId);
     });

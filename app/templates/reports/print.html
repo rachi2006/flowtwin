@@ -188,8 +188,12 @@
                     <div class="kpi-value profit">{{ (baseline_result.gross_profit / baseline_result.total_revenue * 100)|round(1) if baseline_result.total_revenue > 0 else 0 }}%</div>
                 </div>
                 <div class="kpi">
-                    <div class="kpi-label">Purchasing Expenditure</div>
+                    <div class="kpi-label">Supplier Cash Payments</div>
                     <div class="kpi-value">{{ baseline_result.purchasing_expenditure|currency }}</div>
+                </div>
+                <div class="kpi">
+                    <div class="kpi-label">Purchase Commitments</div>
+                    <div class="kpi-value">{{ baseline_result.purchase_commitments|currency }}</div>
                 </div>
                 <div class="kpi">
                     <div class="kpi-label">Ending Stock</div>

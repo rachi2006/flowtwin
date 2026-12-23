@@ -73,6 +73,16 @@ def test_advisor_openai_provider_requires_api_key(client, app):
     assert b'OPENAI_API_KEY is not configured' in response.data
 
 
+def test_rule_based_price_advice_labels_elasticity_as_an_assumption():
+    from app.routes.advisor import generate_rule_based_response
+
+    response = generate_rule_based_response('How should I price products?', {}, {})
+
+    assert 'not measured customer behavior' in response['assumptions']
+    assert '(new price / base price)^-0.5' in response['assumptions']
+    assert '4.7%' in response['assumptions']
+
+
 def test_advisor_openai_provider_uses_configured_model(client, app):
     client.post('/auth/demo')
     app.config['AI_ADVISOR_PROVIDER'] = 'openai'

@@ -2,8 +2,9 @@
 
 from dataclasses import dataclass, field
 from typing import Dict, List, Any, Optional
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from copy import deepcopy
+import math
 import uuid
 
 from app.models.scenario import ScenarioAssumptions, SimulationResult
@@ -12,6 +13,31 @@ from app.models.supplier import Supplier
 from app.models.purchase_order import PurchaseOrder
 from app.simulation.replenishment import ReplenishmentPolicy
 from app.simulation.state import SimProductState, SimPurchaseOrder, DailyResult
+from app.services.simulation_validation import (
+    MAX_SIMULATION_OVERRIDE_DAYS,
+    validate_simulation_assumptions,
+    validate_simulation_collection_sizes,
+)
+
+
+def _calendar_date(value, field_name):
+    """Return a date; offset-aware timestamps are interpreted in UTC."""
+    if isinstance(value, str):
+        try:
+            value = datetime.fromisoformat(value)
+        except ValueError:
+            try:
+                value = date.fromisoformat(value)
+            except ValueError:
+                raise ValueError(f'{field_name} must be an ISO date or datetime.')
+
+    if isinstance(value, datetime):
+        if value.utcoffset() is not None:
+            value = value.astimezone(timezone.utc)
+        return value.date()
+    if isinstance(value, date):
+        return value
+    raise ValueError(f'{field_name} must be a date or datetime.')
 
 
 @dataclass
@@ -28,6 +54,7 @@ class SimProductState:
     safety_stock: int
     avg_daily_demand: float
     lead_time_days: int
+    initial_stock: int = field(init=False)
     unit_of_measure: str = 'units'
 
     # Scenario-adjusted values (computed at start)
@@ -46,6 +73,10 @@ class SimProductState:
     total_revenue: float = 0.0
     total_cogs: float = 0.0
     daily_stockouts: int = 0
+    inventory_value: float = 0.0
+
+    def __post_init__(self):
+        self.initial_stock = self.current_stock
 
 
 @dataclass
@@ -76,6 +107,8 @@ class DailyResult:
     ending_inventory_value: float = 0.0
     stockout_products: int = 0
     product_details: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    purchase_commitments: float = 0.0
+    net_cash_flow: float = 0.0
 
 
 class SimulationEngine:
@@ -93,7 +126,7 @@ class SimulationEngine:
     8. Record daily results and update state
     """
 
-    METHODOLOGY_VERSION = '1.0.0'
+    METHODOLOGY_VERSION = '1.1.0'
 
     def __init__(self, seed: Optional[int] = None):
         self.seed = seed
@@ -107,6 +140,7 @@ class SimulationEngine:
         sales_records: List[Dict[str, Any]],
         assumptions: ScenarioAssumptions,
         start_date: Optional[datetime] = None,
+        demand_forecasts: Optional[Dict[str, float]] = None,
     ) -> SimulationResult:
         """
         Run a complete simulation with the given assumptions.
@@ -115,20 +149,126 @@ class SimulationEngine:
             products: List of product dictionaries
             suppliers: List of supplier dictionaries
             purchase_orders: List of existing purchase order dictionaries
-            sales_records: Historical sales records (for demand baseline)
+            sales_records: Historical sales records (not used to derive demand here)
             assumptions: Scenario assumptions
             start_date: Simulation start date (defaults to today)
+            demand_forecasts: Optional product_id-to-units/day mapping that overrides
+                configured avg_daily_demand for this run only.
 
         Returns:
             SimulationResult with all metrics and time series
         """
         if start_date is None:
-            start_date = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+            start_date = datetime.now()
+        start_date = datetime.combine(
+            _calendar_date(start_date, 'Simulation start date'),
+            datetime.min.time(),
+        )
 
+        if not isinstance(assumptions, ScenarioAssumptions):
+            raise ValueError('Assumptions must be a valid simulation object.')
+        assumptions = validate_simulation_assumptions(assumptions.to_dict())
+        validate_simulation_collection_sizes(
+            products,
+            suppliers,
+            purchase_orders,
+            sales_records,
+            horizon_days=assumptions.horizon_days,
+        )
         horizon = assumptions.horizon_days
 
         # Build lookups
-        supplier_lookup = {s['supplier_id']: s for s in suppliers}
+        supplier_lookup = {}
+        for supplier in suppliers:
+            if not isinstance(supplier, dict):
+                raise ValueError('Each supplier must be an object.')
+            supplier_id = supplier.get('supplier_id')
+            if not isinstance(supplier_id, str) or not supplier_id.strip():
+                raise ValueError('Each supplier needs a supplier_id.')
+            if supplier_id in supplier_lookup:
+                raise ValueError(f'Duplicate supplier_id: {supplier_id}.')
+            supplier_lookup[supplier_id] = supplier
+
+        for product in products:
+            if not isinstance(product, dict):
+                raise ValueError('Each product must be an object.')
+            required_fields = {
+                'product_id', 'name', 'category', 'supplier_id',
+                'unit_purchase_cost', 'selling_price', 'current_stock',
+                'reorder_point', 'safety_stock',
+            }
+            missing_fields = required_fields - set(product)
+            if missing_fields:
+                raise ValueError(
+                    f"Product is missing required field: {sorted(missing_fields)[0]}."
+                )
+            product_id = product['product_id']
+            if not isinstance(product_id, str) or not product_id.strip():
+                raise ValueError('Each product needs a product_id.')
+
+        product_ids = {product['product_id'] for product in products}
+        if len(product_ids) != len(products):
+            raise ValueError('Product IDs must be unique.')
+        for product in products:
+            product_id = product['product_id']
+            supplier_id = product['supplier_id']
+            if not isinstance(supplier_id, str) or supplier_id not in supplier_lookup:
+                raise ValueError(f'Product {product_id} references an unknown supplier.')
+
+        valid_statuses = {
+            PurchaseOrder.STATUS_DRAFT,
+            PurchaseOrder.STATUS_ORDERED,
+            PurchaseOrder.STATUS_RECEIVED,
+            PurchaseOrder.STATUS_CANCELLED,
+        }
+        for purchase_order in purchase_orders:
+            if not isinstance(purchase_order, dict):
+                raise ValueError('Each purchase order must be an object.')
+            status = purchase_order.get('status')
+            if not isinstance(status, str) or status not in valid_statuses:
+                raise ValueError('Purchase order has an unsupported status.')
+            if status != PurchaseOrder.STATUS_ORDERED:
+                continue
+            required_po_fields = {'order_id', 'supplier_id', 'items', 'order_date'}
+            missing_fields = required_po_fields - set(purchase_order)
+            if missing_fields:
+                raise ValueError(
+                    f"Ordered purchase order is missing required field: "
+                    f"{sorted(missing_fields)[0]}."
+                )
+            supplier_id = purchase_order['supplier_id']
+            if not isinstance(supplier_id, str) or supplier_id not in supplier_lookup:
+                raise ValueError('Ordered purchase order references an unknown supplier.')
+            if not isinstance(purchase_order['order_id'], str) or not purchase_order['order_id'].strip():
+                raise ValueError('Ordered purchase orders need an order_id.')
+            if not isinstance(purchase_order['items'], list) or not purchase_order['items']:
+                raise ValueError('Ordered purchase orders must contain at least one item.')
+            for item in purchase_order['items']:
+                if not isinstance(item, dict):
+                    raise ValueError('Each purchase order item must be an object.')
+                if not {'product_id', 'quantity', 'unit_cost'} <= set(item):
+                    raise ValueError(
+                        'Purchase order items need product_id, quantity, and unit_cost.'
+                    )
+                product_id = item['product_id']
+                if not isinstance(product_id, str) or product_id not in product_ids:
+                    raise ValueError(
+                        f"Purchase order references unknown product: {product_id}."
+                    )
+
+        demand_forecasts = demand_forecasts or {}
+        unknown_products = set(demand_forecasts) - product_ids
+        if unknown_products:
+            raise ValueError('Demand forecasts contain unknown product IDs.')
+        validated_forecasts = {}
+        for product_id, forecast in demand_forecasts.items():
+            try:
+                forecast = float(forecast)
+            except (TypeError, ValueError):
+                raise ValueError('Demand forecasts must be finite non-negative numbers.')
+            if not math.isfinite(forecast) or forecast < 0:
+                raise ValueError('Demand forecasts must be finite non-negative numbers.')
+            validated_forecasts[product_id] = forecast
 
         # Initialize product states
         product_states = {}
@@ -146,10 +286,13 @@ class SimulationEngine:
                 current_stock=p['current_stock'],
                 reorder_point=p['reorder_point'],
                 safety_stock=p['safety_stock'],
-                avg_daily_demand=p.get('avg_daily_demand', 0),
+                avg_daily_demand=validated_forecasts.get(
+                    p['product_id'], p.get('avg_daily_demand', 0)
+                ),
                 lead_time_days=lead_time,
                 unit_of_measure=p.get('unit_of_measure', 'units'),
             )
+            state.inventory_value = state.current_stock * state.unit_purchase_cost
 
             # Apply scenario adjustments
             self._apply_assumptions(state, assumptions)
@@ -176,10 +319,10 @@ class SimulationEngine:
 
             daily_results.append(daily_result)
 
-            # Track cash flow (negative = spending, positive = revenue)
-            daily_cash_flow = daily_result.total_revenue - daily_result.total_cogs - daily_result.total_purchasing
-            cumulative_cash_flow += daily_cash_flow
-            peak_funding = max(peak_funding, -cumulative_cash_flow)  # Peak funding requirement
+            cumulative_cash_flow -= daily_result.total_purchasing
+            peak_funding = max(peak_funding, -cumulative_cash_flow)
+            cumulative_cash_flow += daily_result.total_revenue
+            peak_funding = max(peak_funding, -cumulative_cash_flow)
 
         # Compile final results
         return self._compile_results(
@@ -192,24 +335,86 @@ class SimulationEngine:
 
     def _apply_assumptions(self, state: SimProductState, assumptions: ScenarioAssumptions):
         """Apply scenario assumptions to product state."""
+        if (
+            isinstance(state.current_stock, bool)
+            or not isinstance(state.current_stock, int)
+            or state.current_stock < 0
+        ):
+            raise ValueError('Current stock must be a non-negative whole number.')
+
         # Demand adjustment
+        if (
+            isinstance(state.avg_daily_demand, bool)
+            or not isinstance(state.avg_daily_demand, (int, float))
+            or not math.isfinite(state.avg_daily_demand)
+            or state.avg_daily_demand < 0
+        ):
+            raise ValueError('Average daily demand must be a finite non-negative number.')
         state.adjusted_demand = state.avg_daily_demand * assumptions.demand_multiplier
+
+        if (
+            isinstance(state.lead_time_days, bool)
+            or not isinstance(state.lead_time_days, int)
+            or state.lead_time_days < 0
+            or state.lead_time_days > MAX_SIMULATION_OVERRIDE_DAYS
+        ):
+            raise ValueError(
+                'Supplier lead time must be a whole number between 0 and '
+                f'{MAX_SIMULATION_OVERRIDE_DAYS} days.'
+            )
 
         # Lead time adjustment
         if assumptions.lead_time_override is not None:
             state.adjusted_lead_time = assumptions.lead_time_override
         else:
             state.adjusted_lead_time = int(round(state.lead_time_days * assumptions.lead_time_multiplier))
+        if (
+            isinstance(state.adjusted_lead_time, bool)
+            or not isinstance(state.adjusted_lead_time, int)
+            or state.adjusted_lead_time < 0
+        ):
+            raise ValueError('Adjusted lead time must be a non-negative whole number.')
 
         # Price adjustments
+        if (
+            isinstance(state.selling_price, bool)
+            or not isinstance(state.selling_price, (int, float))
+            or not math.isfinite(state.selling_price)
+            or state.selling_price < 0
+        ):
+            raise ValueError('Selling price must be a finite non-negative number.')
         state.adjusted_selling_price = state.selling_price * assumptions.selling_price_multiplier
+        if not math.isfinite(state.adjusted_selling_price):
+            raise ValueError('Adjusted selling price must be finite.')
+        if assumptions.demand_mode == 'elastic' and (
+            state.selling_price <= 0 or state.adjusted_selling_price <= 0
+        ):
+            raise ValueError(
+                'Elastic demand requires positive base and adjusted selling prices.'
+            )
         state.adjusted_purchase_cost = state.unit_purchase_cost * assumptions.purchase_cost_multiplier
+
+        if (
+            isinstance(state.reorder_point, bool)
+            or not isinstance(state.reorder_point, int)
+            or state.reorder_point < 0
+            or isinstance(state.safety_stock, bool)
+            or not isinstance(state.safety_stock, int)
+            or state.safety_stock < 0
+        ):
+            raise ValueError('Reorder point and safety stock must be non-negative whole numbers.')
 
         # Inventory policy adjustments
         if assumptions.safety_stock_override is not None:
             state.adjusted_safety_stock = assumptions.safety_stock_override
         else:
             state.adjusted_safety_stock = int(round(state.safety_stock * assumptions.safety_stock_multiplier))
+        if (
+            isinstance(state.adjusted_safety_stock, bool)
+            or not isinstance(state.adjusted_safety_stock, int)
+            or state.adjusted_safety_stock < 0
+        ):
+            raise ValueError('Adjusted safety stock must be a non-negative whole number.')
 
         state.adjusted_reorder_point = int(round(
             state.reorder_point * assumptions.reorder_point_multiplier
@@ -230,32 +435,45 @@ class SimulationEngine:
         sim_pos = []
 
         for po in purchase_orders:
-            if po['status'] in (PurchaseOrder.STATUS_ORDERED, PurchaseOrder.STATUS_DRAFT):
+            if po['status'] == PurchaseOrder.STATUS_ORDERED:
                 for item in po['items']:
                     product_id = item['product_id']
                     if product_id in product_states:
-                        # Calculate expected arrival day relative to simulation start
+                        quantity = item['quantity']
+                        if (
+                            isinstance(quantity, bool)
+                            or not isinstance(quantity, int)
+                            or quantity <= 0
+                        ):
+                            raise ValueError(
+                                'Ordered purchase quantities must be positive whole numbers.'
+                            )
+                        # Arrival dates are inclusive calendar days; day 1 is start_date.
                         order_date = po['order_date']
-                        if isinstance(order_date, str):
-                            order_date = datetime.fromisoformat(order_date)
+                        order_date = _calendar_date(order_date, 'Purchase order date')
                         expected_date = po.get('expected_date')
-                        if isinstance(expected_date, str):
-                            expected_date = datetime.fromisoformat(expected_date)
 
                         if expected_date:
-                            days_until_arrival = (expected_date - start_date).days
+                            arrival_date = _calendar_date(
+                                expected_date,
+                                'Purchase order expected date',
+                            )
                         else:
-                            # Estimate based on lead time
                             state = product_states[product_id]
-                            days_until_arrival = state.adjusted_lead_time
+                            arrival_date = order_date + timedelta(
+                                days=state.adjusted_lead_time
+                            )
 
-                        arrival_day = max(1, days_until_arrival)  # Day 1 = first simulation day
+                        arrival_day = max(
+                            1,
+                            (arrival_date - start_date.date()).days + 1,
+                        )
 
                         sim_po = SimPurchaseOrder(
                             order_id=f"{po['order_id']}-{product_id}",
                             supplier_id=po['supplier_id'],
                             product_id=product_id,
-                            quantity=item['quantity'],
+                            quantity=quantity,
                             unit_cost=item['unit_cost'],
                             order_date=0,  # Already ordered before simulation
                             expected_arrival_day=arrival_day,
@@ -287,6 +505,7 @@ class SimulationEngine:
                 if state:
                     state.current_stock += po.quantity
                     state.on_order -= po.quantity
+                    state.inventory_value += po.quantity * po.unit_cost
                     daily_result.total_purchasing += po.quantity * po.unit_cost
                     po.status = 'received'
 
@@ -295,19 +514,20 @@ class SimulationEngine:
         # ============================================================
         demand_by_product = {}
         for pid, state in product_states.items():
-            base_demand = state.adjusted_demand
-
-            # Apply demand spike for this day
             spike_multiplier = assumptions.demand_spike_days.get(day, 1.0)
-            demand = int(round(base_demand * spike_multiplier))
+            expected_demand = state.adjusted_demand * spike_multiplier
 
-            # Elastic demand mode: adjust for price changes
-            if assumptions.demand_mode == 'elastic' and assumptions.price_elasticity != 0:
-                price_change_pct = (state.adjusted_selling_price - state.selling_price) / state.selling_price
-                demand_adjustment = 1 + (assumptions.price_elasticity * price_change_pct)
-                demand = int(round(demand * max(0.1, demand_adjustment)))  # Floor at 10% of base
+            if assumptions.demand_mode == 'elastic':
+                price_ratio = state.adjusted_selling_price / state.selling_price
+                try:
+                    price_effect = price_ratio ** assumptions.price_elasticity
+                except OverflowError as error:
+                    raise ValueError('Price elasticity produced non-finite demand.') from error
+                expected_demand *= price_effect
 
-            demand = max(0, demand)
+            if not math.isfinite(expected_demand):
+                raise ValueError('Expected demand must be finite.')
+            demand = max(0, int(round(expected_demand)))
             demand_by_product[pid] = demand
             daily_result.total_demand += demand
 
@@ -325,16 +545,20 @@ class SimulationEngine:
             ending_stock = available - units_sold
 
             revenue = units_sold * state.adjusted_selling_price
-            cogs = units_sold * state.adjusted_purchase_cost  # Using adjusted purchase cost basis
+            unit_cost_basis = state.inventory_value / available if available else 0.0
+            cogs = units_sold * unit_cost_basis
 
             # Update state
             state.current_stock = ending_stock
+            state.inventory_value = max(0.0, state.inventory_value - cogs)
+            if ending_stock == 0:
+                state.inventory_value = 0.0
             state.total_sold += units_sold
             state.total_unmet += unmet
             state.total_revenue += revenue
             state.total_cogs += cogs
 
-            if ending_stock <= 0 and demand > 0:
+            if unmet > 0:
                 state.daily_stockouts += 1
 
             # Record product detail for this day
@@ -389,15 +613,22 @@ class SimulationEngine:
                     )
                     sim_pos.append(new_po)
                     state.on_order += order_qty
-                    daily_result.total_purchasing += order_qty * state.adjusted_purchase_cost
+                    daily_result.purchase_commitments += order_qty * state.adjusted_purchase_cost
+                    if arrival_day == day:
+                        state.current_stock += order_qty
+                        state.on_order -= order_qty
+                        state.inventory_value += order_qty * state.adjusted_purchase_cost
+                        daily_result.total_purchasing += order_qty * state.adjusted_purchase_cost
+                        new_po.status = 'received'
+                        daily_result.product_details[pid]['ending_stock'] = state.current_stock
+            daily_result.product_details[pid]['on_order'] = state.on_order
 
         # ============================================================
         # EVENT 8: Record daily totals
         # ============================================================
         daily_result.ending_stock = sum(s.current_stock for s in product_states.values())
-        daily_result.ending_inventory_value = sum(
-            s.current_stock * s.adjusted_purchase_cost for s in product_states.values()
-        )
+        daily_result.ending_inventory_value = sum(s.inventory_value for s in product_states.values())
+        daily_result.net_cash_flow = daily_result.total_revenue - daily_result.total_purchasing
         daily_result.stockout_products = sum(
             1 for detail in daily_result.product_details.values()
             if detail['unmet_demand'] > 0
@@ -419,10 +650,9 @@ class SimulationEngine:
         total_cogs = sum(dr.total_cogs for dr in daily_results)
         gross_profit = total_revenue - total_cogs
         purchasing_expenditure = sum(dr.total_purchasing for dr in daily_results)
+        purchase_commitments = sum(dr.purchase_commitments for dr in daily_results)
         ending_stock = sum(s.current_stock for s in product_states.values())
-        ending_inventory_value = sum(
-            s.current_stock * s.adjusted_purchase_cost for s in product_states.values()
-        )
+        ending_inventory_value = sum(s.inventory_value for s in product_states.values())
         stockout_days = sum(dr.stockout_products for dr in daily_results)
         unmet_demand_units = sum(dr.total_unmet for dr in daily_results)
         total_demand = sum(dr.total_demand for dr in daily_results)
@@ -438,7 +668,7 @@ class SimulationEngine:
                 'product_id': pid,
                 'name': state.name,
                 'category': state.category,
-                'opening_stock': state.current_stock + state.total_sold - state.total_unmet,  # reconstruct
+                'opening_stock': state.initial_stock,
                 'ending_stock': state.current_stock,
                 'total_sold': state.total_sold,
                 'total_unmet': state.total_unmet,
@@ -449,6 +679,7 @@ class SimulationEngine:
                 'avg_daily_demand': state.adjusted_demand,
                 'final_reorder_point': state.adjusted_reorder_point,
                 'final_safety_stock': state.adjusted_safety_stock,
+                'on_order': state.on_order,
             }
 
         # Build daily time series for charts
@@ -464,7 +695,12 @@ class SimulationEngine:
                 'total_cogs': dr.total_cogs,
                 'gross_profit': dr.total_revenue - dr.total_cogs,
                 'total_purchasing': dr.total_purchasing,
+                'purchase_commitments': dr.purchase_commitments,
+                'net_cash_flow': dr.net_cash_flow,
                 'ending_stock': dr.ending_stock,
+                'on_order': sum(
+                    detail['on_order'] for detail in dr.product_details.values()
+                ),
                 'ending_inventory_value': dr.ending_inventory_value,
                 'stockout_products': dr.stockout_products,
             })
@@ -476,6 +712,7 @@ class SimulationEngine:
             total_cogs=total_cogs,
             gross_profit=gross_profit,
             purchasing_expenditure=purchasing_expenditure,
+            purchase_commitments=purchase_commitments,
             ending_stock=ending_stock,
             ending_inventory_value=ending_inventory_value,
             stockout_days=stockout_days,

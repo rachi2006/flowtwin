@@ -13,6 +13,7 @@ from app.models.product import Product
 from app.models.supplier import Supplier
 from app.models.sales import SalesRecord
 from app.models.purchase_order import PurchaseOrder
+from app.services.simulation_validation import MAX_IMPORT_ROWS, MAX_SIMULATION_OVERRIDE_DAYS
 from bson import ObjectId
 
 
@@ -78,7 +79,13 @@ class ImportService:
         'email': {'required': False, 'type': 'string', 'default': ''},
         'phone': {'required': False, 'type': 'string', 'default': ''},
         'address': {'required': False, 'type': 'string', 'default': ''},
-        'lead_time_days': {'required': False, 'type': 'int', 'min': 0, 'default': 7},
+        'lead_time_days': {
+            'required': False,
+            'type': 'int',
+            'min': 0,
+            'max': MAX_SIMULATION_OVERRIDE_DAYS,
+            'default': 7,
+        },
         'payment_terms': {'required': False, 'type': 'string', 'default': 'Net 30'},
     }
 
@@ -152,6 +159,8 @@ class ImportService:
         reader = csv.DictReader(io.StringIO(text))
         rows = []
         for i, row in enumerate(reader, start=1):
+            if i > MAX_IMPORT_ROWS:
+                raise ValueError(f'Imports cannot exceed {MAX_IMPORT_ROWS} data rows.')
             # Clean keys and values
             cleaned = {k.strip().lower().replace(' ', '_'): v.strip() if isinstance(v, str) else v
                        for k, v in row.items() if v is not None}
@@ -162,38 +171,47 @@ class ImportService:
     def _parse_excel(self, content: bytes, entity_type: Optional[str] = None) -> List[Dict[str, Any]]:
         """Parse the selected entity sheet, or the active sheet as a fallback."""
         wb = load_workbook(io.BytesIO(content), read_only=True)
-        ws = wb.active
-        sheet_name = {
-            'products': 'Products',
-            'suppliers': 'Suppliers',
-            'sales': 'Sales',
-            'purchase_orders': 'Purchase Orders',
-        }.get(entity_type)
-        if sheet_name in wb.sheetnames:
-            ws = wb[sheet_name]
+        try:
+            ws = wb.active
+            sheet_name = {
+                'products': 'Products',
+                'suppliers': 'Suppliers',
+                'sales': 'Sales',
+                'purchase_orders': 'Purchase Orders',
+            }.get(entity_type)
+            if sheet_name in wb.sheetnames:
+                ws = wb[sheet_name]
+            if ws.max_row is not None and ws.max_row > MAX_IMPORT_ROWS + 1:
+                raise ValueError(
+                    f'Imports cannot exceed {MAX_IMPORT_ROWS} data rows.'
+                )
 
-        rows = []
-        headers = []
+            rows = []
+            headers = []
 
-        for i, row in enumerate(ws.iter_rows(values_only=True), start=1):
-            if i == 1:
-                headers = [str(cell).strip().lower().replace(' ', '_') if cell else f'col_{j}'
-                           for j, cell in enumerate(row)]
-            else:
-                row_data = {}
-                for j, cell in enumerate(row):
-                    if j < len(headers):
-                        key = headers[j]
-                        value = cell
-                        if isinstance(value, str):
-                            value = value.strip()
-                        row_data[key] = value
-                if any(v is not None and v != '' for v in row_data.values()):
-                    row_data['_row_num'] = i
-                    rows.append(row_data)
-
-        wb.close()
-        return rows
+            for i, row in enumerate(ws.iter_rows(values_only=True), start=1):
+                if i == 1:
+                    headers = [str(cell).strip().lower().replace(' ', '_') if cell else f'col_{j}'
+                               for j, cell in enumerate(row)]
+                else:
+                    row_data = {}
+                    for j, cell in enumerate(row):
+                        if j < len(headers):
+                            key = headers[j]
+                            value = cell
+                            if isinstance(value, str):
+                                value = value.strip()
+                            row_data[key] = value
+                    if any(v is not None and v != '' for v in row_data.values()):
+                        if len(rows) >= MAX_IMPORT_ROWS:
+                            raise ValueError(
+                                f'Imports cannot exceed {MAX_IMPORT_ROWS} data rows.'
+                            )
+                        row_data['_row_num'] = i
+                        rows.append(row_data)
+            return rows
+        finally:
+            wb.close()
 
     def validate_and_preview(
         self,
@@ -207,6 +225,17 @@ class ImportService:
     ) -> ImportResult:
         """Validate rows and return preview with errors."""
         result = ImportResult()
+        if not isinstance(rows, list):
+            result.errors.append(ImportError(0, 'file', 'Import rows must be a list'))
+            return result
+        if len(rows) > MAX_IMPORT_ROWS:
+            result.errors.append(ImportError(
+                0,
+                'file',
+                f'Imports cannot exceed {MAX_IMPORT_ROWS} data rows.',
+            ))
+            result.rejected = len(rows)
+            return result
 
         if entity_type == 'products':
             column_spec = self.PRODUCT_COLUMNS
@@ -296,6 +325,9 @@ class ImportService:
                     min_val = spec.get('min')
                     if min_val is not None and validated[col_name] < min_val:
                         errors.append(ImportError(row_num, col_name, f'Value must be >= {min_val}', value))
+                    max_val = spec.get('max')
+                    if max_val is not None and validated[col_name] > max_val:
+                        errors.append(ImportError(row_num, col_name, f'Value must be <= {max_val}', value))
                 elif col_type == 'float':
                     validated[col_name] = float(value)
                     if not math.isfinite(validated[col_name]):
@@ -303,6 +335,9 @@ class ImportService:
                     min_val = spec.get('min')
                     if min_val is not None and validated[col_name] < min_val:
                         errors.append(ImportError(row_num, col_name, f'Value must be >= {min_val}', value))
+                    max_val = spec.get('max')
+                    if max_val is not None and validated[col_name] > max_val:
+                        errors.append(ImportError(row_num, col_name, f'Value must be <= {max_val}', value))
                 elif col_type == 'date':
                     validated[col_name] = self._parse_date(value, row_num, col_name, errors)
                 else:

@@ -1,5 +1,7 @@
 """Authentication routes for FlowTwin."""
 
+from datetime import datetime
+
 from flask import Blueprint, render_template, redirect, url_for, flash, request, current_app
 from flask_login import login_user, logout_user, login_required, current_user
 from werkzeug.security import generate_password_hash, check_password_hash
@@ -55,7 +57,9 @@ def login():
                 login_user(user, remember=remember)
                 flash('Welcome back!', 'success')
                 next_page = request.args.get('next')
-                return redirect(next_page or url_for('dashboard.index'))
+                if next_page and next_page.startswith('/') and not next_page.startswith('//'):
+                    return redirect(next_page)
+                return redirect(url_for('dashboard.index'))
 
         flash('Invalid email or password.', 'error')
 

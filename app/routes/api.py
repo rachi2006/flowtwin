@@ -5,10 +5,30 @@ from flask_login import login_required
 
 from app.services.business_data import BusinessDataService
 from app.services.inventory import InventoryService
+from app.services.simulation_validation import (
+    MAX_SIMULATION_SCENARIOS_PER_REQUEST,
+    validate_simulation_assumptions,
+)
 from app.simulation.engine import SimulationEngine
 from app.models.scenario import ScenarioAssumptions
 
 api_bp = Blueprint('api', __name__)
+_ASSUMPTION_KEYS = set(ScenarioAssumptions().to_dict())
+
+
+def _api_assumptions(payload):
+    unknown = set(payload) - (_ASSUMPTION_KEYS | {'horizon'})
+    if unknown:
+        raise ValueError(f"Unknown simulation field: {sorted(unknown)[0]}.")
+    if 'horizon' in payload and 'horizon_days' in payload:
+        raise ValueError('Provide only one of horizon or horizon_days.')
+    assumptions = {
+        key: value for key, value in payload.items()
+        if key in _ASSUMPTION_KEYS
+    }
+    if 'horizon' in payload:
+        assumptions['horizon_days'] = payload['horizon']
+    return validate_simulation_assumptions(assumptions)
 
 
 def get_business_data():
@@ -118,39 +138,32 @@ def inventory_products():
 @login_required
 def api_run_simulation():
     """Run simulation via API."""
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'error': 'Request body must be a JSON object.'}), 400
+
+    try:
+        assumptions = _api_assumptions(data)
+    except ValueError as error:
+        return jsonify({'error': f'Invalid assumptions: {error}'}), 400
+
     demo_data = get_business_data()
     products = demo_data['products']
     suppliers = demo_data['suppliers']
     sales_records = demo_data['sales_records']
     purchase_orders = demo_data['purchase_orders']
 
-    data = request.get_json() or {}
-
-    try:
-        assumptions = ScenarioAssumptions(
-            horizon_days=data.get('horizon', 30),
-            demand_multiplier=data.get('demand_multiplier', 1.0),
-            lead_time_multiplier=data.get('lead_time_multiplier', 1.0),
-            selling_price_multiplier=data.get('selling_price_multiplier', 1.0),
-            purchase_cost_multiplier=data.get('purchase_cost_multiplier', 1.0),
-            safety_stock_multiplier=data.get('safety_stock_multiplier', 1.0),
-            reorder_point_multiplier=data.get('reorder_point_multiplier', 1.0),
-            order_quantity_multiplier=data.get('order_quantity_multiplier', 1.0),
-            demand_mode=data.get('demand_mode', 'fixed'),
-            price_elasticity=data.get('price_elasticity', -0.5),
-            demand_spike_days=data.get('demand_spike_days', {}),
-        )
-    except Exception as e:
-        return jsonify({'error': f'Invalid assumptions: {str(e)}'}), 400
-
     engine = SimulationEngine()
-    result = engine.run_simulation(
-        products=products,
-        suppliers=suppliers,
-        purchase_orders=purchase_orders,
-        sales_records=sales_records,
-        assumptions=assumptions,
-    )
+    try:
+        result = engine.run_simulation(
+            products=products,
+            suppliers=suppliers,
+            purchase_orders=purchase_orders,
+            sales_records=sales_records,
+            assumptions=assumptions,
+        )
+    except ValueError as error:
+        return jsonify({'error': f'Invalid simulation input: {error}'}), 400
 
     return jsonify({'success': True, 'result': result.to_dict()})
 
@@ -159,24 +172,56 @@ def api_run_simulation():
 @login_required
 def api_compare_scenarios():
     """Compare multiple scenarios via API."""
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'error': 'Request body must be a JSON object.'}), 400
+    unknown = set(data) - {'scenarios'}
+    if unknown:
+        return jsonify({'error': f"Unknown comparison field: {sorted(unknown)[0]}."}), 400
+    scenario_configs = data.get('scenarios')
+    if not isinstance(scenario_configs, list) or not scenario_configs:
+        return jsonify({'error': 'Provide scenarios as a non-empty JSON list.'}), 400
+    if len(scenario_configs) > MAX_SIMULATION_SCENARIOS_PER_REQUEST:
+        return jsonify({
+            'error': (
+                'Compare no more than '
+                f'{MAX_SIMULATION_SCENARIOS_PER_REQUEST} scenarios per request.'
+            ),
+        }), 400
+
+    prepared_scenarios = []
+    try:
+        for index, config in enumerate(scenario_configs, start=1):
+            if not isinstance(config, dict):
+                raise ValueError(f'Scenario {index} must be an object.')
+            unknown = set(config) - {'name', 'assumptions'}
+            if unknown:
+                raise ValueError(
+                    f"Unknown field in scenario {index}: {sorted(unknown)[0]}."
+                )
+            name = config.get('name', 'Scenario')
+            if not isinstance(name, str) or not name.strip() or len(name.strip()) > 100:
+                raise ValueError(
+                    f'Scenario {index} name must be 1 to 100 characters.'
+                )
+            assumptions = validate_simulation_assumptions(
+                config.get('assumptions', {})
+            )
+            prepared_scenarios.append((name.strip(), assumptions))
+    except ValueError as error:
+        return jsonify({'error': f'Invalid comparison request: {error}'}), 400
+
     demo_data = get_business_data()
     products = demo_data['products']
     suppliers = demo_data['suppliers']
     sales_records = demo_data['sales_records']
     purchase_orders = demo_data['purchase_orders']
 
-    data = request.get_json() or {}
-    scenario_configs = data.get('scenarios', [])
-
-    if not scenario_configs:
-        return jsonify({'error': 'No scenarios provided'}), 400
-
     engine = SimulationEngine()
     results = []
 
-    for config in scenario_configs:
+    for index, (name, assumptions) in enumerate(prepared_scenarios, start=1):
         try:
-            assumptions = ScenarioAssumptions.from_dict(config.get('assumptions', {}))
             result = engine.run_simulation(
                 products=products,
                 suppliers=suppliers,
@@ -185,12 +230,14 @@ def api_compare_scenarios():
                 assumptions=assumptions,
             )
             results.append({
-                'name': config.get('name', 'Scenario'),
+                'name': name,
                 'assumptions': assumptions.to_dict(),
                 'result': result.to_dict(),
             })
-        except Exception as e:
-            return jsonify({'error': f'Error in scenario {config.get("name")}: {str(e)}'}), 400
+        except ValueError as error:
+            return jsonify({
+                'error': f'Simulation failed for scenario {index}: {error}',
+            }), 400
 
     # Calculate comparisons if baseline provided
     if len(results) >= 2:
@@ -213,6 +260,7 @@ def calculate_comparison(baseline: dict, alternative: dict) -> dict:
         'cogs': {'diff': alternative['total_cogs'] - baseline['total_cogs'], 'pct': safe_pct_diff(alternative['total_cogs'], baseline['total_cogs'])},
         'gross_profit': {'diff': alternative['gross_profit'] - baseline['gross_profit'], 'pct': safe_pct_diff(alternative['gross_profit'], baseline['gross_profit'])},
         'purchasing_expenditure': {'diff': alternative['purchasing_expenditure'] - baseline['purchasing_expenditure'], 'pct': safe_pct_diff(alternative['purchasing_expenditure'], baseline['purchasing_expenditure'])},
+        'purchase_commitments': {'diff': alternative['purchase_commitments'] - baseline['purchase_commitments'], 'pct': safe_pct_diff(alternative['purchase_commitments'], baseline['purchase_commitments'])},
         'ending_stock': {'diff': alternative['ending_stock'] - baseline['ending_stock'], 'pct': safe_pct_diff(alternative['ending_stock'], baseline['ending_stock'])},
         'ending_inventory_value': {'diff': alternative['ending_inventory_value'] - baseline['ending_inventory_value'], 'pct': safe_pct_diff(alternative['ending_inventory_value'], baseline['ending_inventory_value'])},
         'stockout_days': {'diff': alternative['stockout_days'] - baseline['stockout_days'], 'pct': safe_pct_diff(alternative['stockout_days'], baseline['stockout_days'])},
