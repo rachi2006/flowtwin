@@ -18,7 +18,7 @@ FlowTwin is a Flask-based web application that provides a digital twin for small
 ├─────────────────────────────────────────────────────────────────┤
 │  Backend (Flask 3.0 + Blueprints)                              │
 │  ├── app/routes/main.py        - Landing page, health check     │
-│  ├── app/routes/auth.py        - Authentication (Flask-Login)   │
+│  ├── app/routes/auth.py        - Flask-Login + Google ID token auth │
 │  ├── app/routes/dashboard.py   - KPIs, charts, risk indicators  │
 │  ├── app/routes/inventory.py   - Product table, detail views    │
 │  ├── app/routes/import_data.py - CSV/Excel upload & validation  │
@@ -39,7 +39,7 @@ FlowTwin is a Flask-based web application that provides a digital twin for small
 │  └── app/simulation/replenishment.py - (s, Q) policies         │
 ├─────────────────────────────────────────────────────────────────┤
 │  Data Models                                                    │
-│  ├── app/models/user.py          - User authentication          │
+│  ├── app/models/user.py          - Password/Google user identity │
 │  ├── app/models/business.py      - Multi-tenant business        │
 │  ├── app/models/product.py       - Inventory items              │
 │  ├── app/models/sales.py         - Daily sales records          │

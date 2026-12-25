@@ -61,6 +61,19 @@ def test_inventory_export_control_downloads_real_inventory(client):
     assert b'Product ID' in export.data
 
 
+def test_inventory_table_exposes_mobile_scroll_and_product_details(client):
+    client.post('/auth/demo')
+
+    response = client.get('/inventory/')
+
+    assert response.status_code == 200
+    assert b'id="inventoryMobileHint"' in response.data
+    assert b'tabindex="0"' in response.data
+    assert b'aria-describedby="inventoryMobileHint"' in response.data
+    assert b'class="numeric inventory-mobile-secondary"' in response.data
+    assert b'class="inventory-product-link"' in response.data
+
+
 def test_demo_dashboard_does_not_show_unsaved_placeholder_scenarios(client):
     client.post('/auth/demo')
 

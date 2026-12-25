@@ -32,7 +32,7 @@ FlowTwin helps small retail businesses evaluate operational decisions before imp
 | Database | MongoDB (PyMongo) |
 | File Parsing | Python CSV, openpyxl |
 | Testing | pytest |
-| Auth | Flask-Login, Flask-WTF (CSRF) |
+| Auth | Flask-Login, Flask-WTF (CSRF), Google Auth |
 
 ---
 
@@ -80,6 +80,8 @@ MONGO_URI=mongodb://localhost:27017/flowtwin
 MONGODB_DB_NAME=flowtwin
 DEMO_MODE_ENABLED=true
 SESSION_COOKIE_SECURE=false
+# Optional: enable Google sign-in with a Google Identity Services Web client ID
+GOOGLE_CLIENT_ID=your-client-id.apps.googleusercontent.com
 ```
 
 For production, configure these in your hosting platform, not in a committed file.
@@ -94,6 +96,26 @@ Production startup requires both credentials, enforces secure session cookies,
 disables debug and demo mode, and rejects `FLASK_DEBUG=true`. A production `SECRET_KEY`
 must contain at least 32 characters and must not be a placeholder or low-variety value.
 See the [Deployment Guide](docs/deployment.md) for the complete checklist.
+
+### Google sign-in
+
+FlowTwin uses Google Identity Services' standard sign-in button and posts the
+returned ID token to its same-origin Flask callback. The backend verifies Google's
+signature and token claims with `google-auth`; it never trusts browser-supplied
+profile fields. Only the OAuth **Web application client ID** is needed.
+`GOOGLE_CLIENT_ID` is public and may be present in the login page; do not add a
+client secret. No Gmail, Drive, or paid Google API access is requested.
+
+Set `GOOGLE_CLIENT_ID` in the local `.env` and in Render's environment settings.
+In Google Cloud Console, configure the OAuth consent screen for external users
+and add authorized JavaScript origins for each site where FlowTwin runs, such as
+`http://localhost:5000` locally and `https://<your-render-service>.onrender.com`
+in production. This popup flow does not use an OAuth redirect URI. Google
+sign-in for password accounts with the same email is intentionally not linked;
+those users should continue with their password.
+
+On Render, use `pip install -r requirements.txt` as the build command and
+`gunicorn app:app --workers 2 --bind 0.0.0.0:$PORT` as the start command.
 
 Optional AI Advisor configuration:
 

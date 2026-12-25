@@ -119,14 +119,14 @@
             <div class="form-group" style="margin-bottom: 0;">
               <label class="form-label" for="spike_day">Day</label>
               <input type="number" id="spike_day" name="spike_day" class="form-input" placeholder="e.g., 15" min="1" max="60">
-            </fieldset>
+            </div>
             <div class="form-group" style="margin-bottom: 0;">
               <label class="form-label" for="spike_multiplier">Multiplier</label>
               <input type="number" id="spike_multiplier" name="spike_multiplier" class="form-input" placeholder="e.g., 2.0" step="0.1" min="1">
             </div>
           </div>
           <div class="form-help">Single-day demand surge (e.g., festival day). Day 1 = first simulation day.</div>
-        </div>
+        </fieldset>
 
         <hr style="border-color: var(--color-border-subtle); margin: var(--space-4) 0;">
 
@@ -631,11 +631,11 @@ document.addEventListener('DOMContentLoaded', function() {
       </article>
       <article class="kpi-card">
         <div class="kpi-icon warning"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="6" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg></div>
-        <div class="kpi-content"><div class="kpi-label">Days out of stock</div><div class="kpi-value">${result.stockout_days}</div></div>
+        <div class="kpi-content"><div class="kpi-label">Stockout product-days</div><div class="kpi-value">${result.stockout_days}</div><div class="kpi-change">Sum across products; may exceed the run length</div></div>
       </article>
       <article class="kpi-card">
         <div class="kpi-icon" style="background: linear-gradient(135deg, #f59e0b, #d97706);"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg></div>
-        <div class="kpi-content"><div class="kpi-label">Peak cash needed</div><div class="kpi-value">${FlowTwin.formatCurrency(result.peak_funding_requirement)}</div></div>
+        <div class="kpi-content"><div class="kpi-label">Peak funding shortfall</div><div class="kpi-value">${FlowTwin.formatCurrency(result.peak_funding_requirement)}</div><div class="kpi-change">After modeled sales and supplier payments only; excludes overhead</div></div>
       </article>
     `;
 

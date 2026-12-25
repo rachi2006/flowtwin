@@ -212,7 +212,7 @@
                     <div class="kpi-value">{{ baseline_result.ending_inventory_value|currency }}</div>
                 </div>
                 <div class="kpi">
-                    <div class="kpi-label">Stockout Days</div>
+                    <div class="kpi-label">Stockout Product-Days</div>
                     <div class="kpi-value">{{ baseline_result.stockout_days }}</div>
                 </div>
                 <div class="kpi">
@@ -224,7 +224,7 @@
                     <div class="kpi-value">{{ (baseline_result.demand_fulfillment_rate * 100)|round(1) }}%</div>
                 </div>
                 <div class="kpi">
-                    <div class="kpi-label">Peak Funding Required</div>
+                    <div class="kpi-label">Peak Funding Shortfall</div>
                     <div class="kpi-value">{{ baseline_result.peak_funding_requirement|currency }}</div>
                 </div>
             </div>

@@ -73,6 +73,7 @@ def create_app(config_name=None):
         return {
             'app_name': app.config['APP_NAME'],
             'app_tagline': app.config['APP_TAGLINE'],
+            'google_client_id': app.config.get('GOOGLE_CLIENT_ID', ''),
             'currency_symbol': app.config['DEFAULT_CURRENCY_SYMBOL'],
             'demo_mode': app.config['DEMO_MODE_ENABLED'],
             'demo_session': BusinessDataService.is_demo_session(),

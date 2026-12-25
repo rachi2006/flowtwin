@@ -72,6 +72,8 @@
                 <button type="submit" class="btn btn-primary btn-full btn-lg auth-submit">Sign in to FlowTwin</button>
             </form>
 
+            {% include 'auth/_google_signin.html' %}
+
             {% if demo_mode %}
             <div class="auth-divider"><span>or explore first</span></div>
             <form method="POST" action="{{ url_for('auth.demo_login') }}" class="auth-demo-form">

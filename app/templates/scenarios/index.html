@@ -190,7 +190,7 @@
             {% endfor %}
           </tr>
           <tr>
-            <td><strong>Stockout Days</strong></td>
+            <td><strong>Stockout Product-Days</strong></td>
             {% for scenario in scenarios %}
             <td class="numeric" data-scenario-id="{{ scenario.id }}">{{ scenario.result.stockout_days }}</td>
             {% endfor %}
@@ -319,7 +319,7 @@
             {% endfor %}
           </tr>
           <tr>
-            <td><strong>Stockout Days</strong></td>
+            <td><strong>Stockout Product-Days</strong></td>
             {% for scenario in scenarios %}
             {% if not scenario.is_baseline and scenario.comparison %}
             <td data-scenario-id="{{ scenario.id }}" class="numeric {% if scenario.comparison.stockout_days.diff < 0 %}positive{% elif scenario.comparison.stockout_days.diff > 0 %}negative{% endif %}">
@@ -507,7 +507,7 @@
         <h4 style="color: var(--color-error); margin-bottom: var(--space-2);">⚠ Highest Stockout Risk</h4>
         <p style="font-size: var(--font-size-sm); color: var(--color-text-secondary);">
           {% set worst_stockout = scenarios|sort(attribute='result.stockout_days', reverse=true)|first %}
-          {{ worst_stockout.name }} has the most stockout days ({{ worst_stockout.result.stockout_days }}).
+          {{ worst_stockout.name }} has the most stockout product-days ({{ worst_stockout.result.stockout_days }}).
         </p>
       </div>
     </div>

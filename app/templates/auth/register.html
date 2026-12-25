@@ -84,6 +84,8 @@
                 <button type="submit" class="btn btn-primary btn-full btn-lg auth-submit">Create my account</button>
             </form>
 
+            {% include 'auth/_google_signin.html' %}
+
             <footer class="auth-footer">
                 <span>Already have an account?</span>
                 <a href="{{ url_for('auth.login') }}">Sign in</a>

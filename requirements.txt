@@ -3,6 +3,7 @@ Flask==3.0.3
 Flask-Login==0.6.3
 Flask-WTF==1.2.2
 Werkzeug==3.0.4
+gunicorn==23.0.0; sys_platform != "win32"
 
 # Data processing
 pandas==2.2.3
@@ -12,6 +13,8 @@ openpyxl==3.1.5
 # Database
 pymongo==4.8.0
 Flask-PyMongo==2.3.0
+google-auth==2.41.1
+requests==2.32.4
 
 # Utilities
 python-dotenv==1.0.1

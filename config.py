@@ -183,6 +183,7 @@ class Config:
             'AI_ADVISOR_MODEL',
             cls.AI_ADVISOR_MODEL,
         )
+        app.config['GOOGLE_CLIENT_ID'] = os.environ.get('GOOGLE_CLIENT_ID', '').strip()
         app.config['SESSION_COOKIE_SECURE'] = _environment_bool(
             'SESSION_COOKIE_SECURE',
             cls.SESSION_COOKIE_SECURE,

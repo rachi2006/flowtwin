@@ -1,0 +1,92 @@
+<div class="auth-divider"><span>or continue with</span></div>
+{% if google_client_id %}
+<div
+    id="googleSignInButton"
+    class="google-signin-button"
+    data-client-id="{{ google_client_id }}"
+    data-nonce="{{ session.get('google_nonce', '') }}"
+    data-endpoint="{{ url_for('auth.google_callback', next=request.args.get('next', '')) }}"
+    role="group"
+    aria-label="Continue with Google"
+></div>
+<p id="googleSignInStatus" class="google-signin-status" role="status" aria-live="polite">Loading Google sign-in...</p>
+<script>
+    (function () {
+        const button = document.getElementById('googleSignInButton');
+        const status = document.getElementById('googleSignInStatus');
+        let submitting = false;
+
+        function showError(message) {
+            status.textContent = message;
+            status.classList.add('google-signin-error');
+        }
+
+        function handleCredential(response) {
+            if (!response || !response.credential || submitting) {
+                showError('Google sign-in was cancelled or could not be completed. Please try again.');
+                return;
+            }
+
+            submitting = true;
+            status.classList.remove('google-signin-error');
+            status.textContent = 'Signing in securely...';
+            fetch(button.dataset.endpoint, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': document.querySelector('meta[name="csrf-token"]').content
+                },
+                body: JSON.stringify({ credential: response.credential })
+            })
+                .then(function (result) {
+                    return result.json().catch(function () {
+                        throw new Error('Google sign-in is temporarily unavailable. Please try again.');
+                    }).then(function (data) {
+                        if (!result.ok) {
+                            throw new Error(data.error || 'Google sign-in could not be completed.');
+                        }
+                        window.location.assign(data.redirect_url);
+                    });
+                })
+                .catch(function (error) {
+                    submitting = false;
+                    showError(error.message || 'Google sign-in failed. Check your connection and try again.');
+                });
+        }
+
+        const script = document.createElement('script');
+        script.src = 'https://accounts.google.com/gsi/client';
+        script.async = true;
+        script.defer = true;
+        script.onload = function () {
+            if (!window.google || !window.google.accounts || !window.google.accounts.id) {
+                showError('Google sign-in could not be loaded. Please try again later.');
+                return;
+            }
+            window.google.accounts.id.initialize({
+                client_id: button.dataset.clientId,
+                nonce: button.dataset.nonce,
+                callback: handleCredential,
+                ux_mode: 'popup'
+            });
+            window.google.accounts.id.renderButton(button, {
+                type: 'standard',
+                theme: 'outline',
+                size: 'large',
+                text: 'continue_with',
+                shape: 'rectangular',
+                logo_alignment: 'left',
+                width: Math.min(400, Math.max(120, Math.floor(button.clientWidth)))
+            });
+            status.textContent = '';
+        };
+        script.onerror = function () {
+            showError('Google sign-in could not be loaded. Check your connection and try again.');
+        };
+        document.head.appendChild(script);
+    })();
+</script>
+{% else %}
+<p class="google-signin-status" role="status">Google sign-in is not configured for this application.</p>
+{% endif %}

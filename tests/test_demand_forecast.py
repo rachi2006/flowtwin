@@ -154,6 +154,8 @@ def test_simulation_route_uses_opt_in_forecast_and_reports_holdout(app, client, 
     assert page.status_code == 200
     assert b'not a probability forecast' in page.data
     assert b'not evidence that it is reliable' in page.data
+    assert b'Stockout product-days' in page.data
+    assert b'Peak funding shortfall' in page.data
 
     response = client.post(
         '/simulation/run',

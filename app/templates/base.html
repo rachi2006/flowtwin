@@ -127,7 +127,10 @@
                         <span class="user-email">{{ current_user.email }}</span>
                     </div>
                 </div>
-                <a href="{{ url_for('auth.logout') }}" class="btn btn-ghost btn-sm btn-full">Sign Out</a>
+                <form method="POST" action="{{ url_for('auth.logout') }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="btn btn-ghost btn-sm btn-full">Sign Out</button>
+                </form>
                 {% else %}
                 <a href="{{ url_for('auth.login') }}" class="btn btn-primary btn-full">Sign In</a>
                 <a href="{{ url_for('auth.register') }}" class="btn btn-ghost btn-full">Get Started</a>
